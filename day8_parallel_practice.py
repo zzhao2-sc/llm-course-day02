@@ -30,6 +30,7 @@ def tp_mlp(X, W1, W2, parts):
     Each GPU computes relu(X @ W1_block) @ W2_block, a partial sum with the
     full output shape; the result is the element-wise sum of all partials.
     It must equal matmul(relu(matmul(X, W1)), W2).
+    Raise ValueError when parts does not divide the number of columns of W1.
     """
     raise NotImplementedError("Implement tp_mlp")
 
@@ -76,6 +77,10 @@ class TpMlpTests(unittest.TestCase):
     def test_matches_single_gpu_three_parts(self):
         self.assertEqual(tp_mlp(self.X, self.W1, self.W2, 3), matmul(relu(matmul(self.X, self.W1)), self.W2))
 
+    def test_uneven_parts_raise(self):
+        with self.assertRaises(ValueError):
+            tp_mlp(self.X, self.W1, self.W2, 4)
+
     def test_relu_matters(self):
         no_relu = matmul(matmul(self.X, self.W1), self.W2)
         self.assertNotEqual(tp_mlp(self.X, self.W1, self.W2, 2), no_relu)
@@ -95,6 +100,12 @@ class BubbleTests(unittest.TestCase):
     def test_bad(self):
         with self.assertRaises(ValueError):
             bubble_fraction(0, 4)
+        with self.assertRaises(ValueError):
+            bubble_fraction(2, 0)
+        with self.assertRaises(ValueError):
+            bubble_fraction(-1, 4)
+        with self.assertRaises(ValueError):
+            bubble_fraction(3, -2)
 
 
 if __name__ == "__main__":

@@ -18,7 +18,8 @@ def paired_diff_ci(a_only, b_only, n, z=1.96):
     """Same n questions for both models. a_only = questions only A got right,
     b_only = questions only B got right. Per question d = (B right) - (A right).
     Return (diff, lo, hi): diff = mean(d), var(d) = mean(d*d) - mean(d)**2
-    (divide by n), SE = sqrt(var(d) / n), interval diff -/+ z * SE.
+    (both means divide by n), then SE = sqrt(var(d) / n) and the interval is
+    diff -/+ z * SE.
     """
     raise NotImplementedError("Implement paired_diff_ci")
 

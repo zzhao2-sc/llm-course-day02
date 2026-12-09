@@ -64,6 +64,7 @@ class RecoveryTests(unittest.TestCase):
         state = make_state(pending=None, status="completed")
         result = recover(state, "succeeded")
         self.assertEqual(result, state)
+        self.assertIsNot(result, state)
 
     def test_caller_state_is_not_modified(self):
         state = make_state()

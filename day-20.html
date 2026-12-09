@@ -31,7 +31,7 @@
 <p>Choose independently first. There is one best answer per question; open the explanation after both have answered.</p>
 <fieldset><legend><strong>Q1 — Baseline.</strong> What does GRPO use as the baseline?</legend>
 <label><input type="radio" name="q1"> A. A trained value model.</label>
-<label><input type="radio" name="q1"> B. The rewards of the other replies in the same group.</label>
+<label><input type="radio" name="q1"> B. The rewards of the replies sampled for the same prompt (their group mean).</label>
 <label><input type="radio" name="q1"> C. A fixed constant of 0.5.</label>
 <details><summary>Check Q1</summary>
 <p><strong>B.</strong> The group's mean, and often its spread, replace the value model.</p>

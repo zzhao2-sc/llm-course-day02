@@ -58,6 +58,7 @@ class MetricTests(unittest.TestCase):
         m = citation_metrics(make(0, 0, 5))
         self.assertIsNone(m["precision"])
         self.assertAlmostEqual(m["coverage"], 0.0)
+        self.assertAlmostEqual(m["supported"], 0.0)
 
     def test_bad_input(self):
         with self.assertRaises(ValueError):

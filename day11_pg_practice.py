@@ -64,12 +64,17 @@ class GradTests(unittest.TestCase):
 
 class ReinforceTests(unittest.TestCase):
     def assertListAlmost(self, a, b):
+        self.assertEqual(len(a), len(b))
         for x, y in zip(a, b):
             self.assertAlmostEqual(x, y, places=9)
 
     def test_lesson_no_baseline(self):
         self.assertAlmostEqual(reinforce_estimate([0.0, 0.0], 0, 10, 0)[0], 5.0)
         self.assertAlmostEqual(reinforce_estimate([0.0, 0.0], 1, 11, 0)[0], -5.5)
+
+    def test_full_vector(self):
+        self.assertListAlmost(reinforce_estimate([0.0, 0.0], 0, 10, 0), [5.0, -5.0])
+        self.assertListAlmost(reinforce_estimate([0.0, 0.0], 1, 11, 10.5), [-0.25, 0.25])
 
     def test_lesson_with_baseline_has_no_spread(self):
         a = reinforce_estimate([0.0, 0.0], 0, 10, 10.5)[0]

@@ -39,6 +39,10 @@ class LastNTests(unittest.TestCase):
         ev = [(5, "c"), (1, "a"), (9, "d"), (3, "b")]
         self.assertEqual(last_n(ev, 2), [(5, "c"), (9, "d")])
 
+    def test_ties_keep_input_order(self):
+        ev = [(3, "x"), (1, "a"), (3, "y")]
+        self.assertEqual(last_n(ev, 3), [(1, "a"), (3, "x"), (3, "y")])
+
     def test_edges(self):
         self.assertEqual(last_n([(1, "a")], 5), [(1, "a")])
         self.assertEqual(last_n([(1, "a")], 0), [])
