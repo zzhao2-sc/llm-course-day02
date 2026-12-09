@@ -1,0 +1,162 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Day 3: Agent state, memory and recovery</title><style>body{margin:0;background:#f5f7fc;color:#1e293b;font:17px/1.7 system-ui,-apple-system,sans-serif}main{max-width:800px;margin:auto;padding:20px}section{background:white;border:1px solid #dbe3ef;border-radius:14px;padding:20px;margin:16px 0}h1,h2,h3{line-height:1.3}a{color:#1456b8}details{background:#edf4ff;border-radius:8px;padding:14px;margin:12px 0}summary{cursor:pointer;font-weight:700}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#eef3fa;padding:14px;border-radius:8px}textarea{box-sizing:border-box;width:100%;min-height:110px;font:inherit}fieldset{border:1px solid #b9c9dd;border-radius:10px;margin:15px 0}label{display:block;margin:9px 0}nav{display:flex;justify-content:space-between;gap:12px}code{background:#eef3fa;padding:2px 4px}</style></head><body><main><nav><a href="day-02.html">Day 2</a><a href="index.html">Course home</a></nav><h1>Day 3: Agent State, Memory and Recovery</h1><p><strong>45-minute target · for two learners.</strong> Take turns as interviewer and engineer. Explain your reasoning in English; use Chinese when a concept needs clarification. Work at your own pace. Think first; explanations stay collapsed until you open them. <strong>Core 45-minute path:</strong> recap and vocabulary, the recovery example, the lease-expiry variant, the hands-on diagrams, and the challenge question. The multiple-choice questions, the extra discussion question and the optional coding practice can be a second session.</p>
+
+<section><h2>0–5 min · Recall the essential concepts</h2>
+<p><strong>From Day 2:</strong> a <strong>timeout</strong> means the caller did not receive a response in time; it does not tell us whether the server completed the action. An <strong>idempotency key</strong> identifies one logical operation across retries, and the service must actually check it. A local <strong>pending</strong> record says an operation was registered but its outcome is not confirmed, and to <strong>reconcile</strong> means to compare local records with the provider’s authoritative status.</p>
+<p>Day 2 asked: “After a timeout, may I safely retry?” Day 3 asks the next question: “After the program that was running the task <em>crashes</em>, what does it still know, and how does it continue?” The answer depends on what was saved somewhere that survives the crash.</p>
+<p>The recap of this lesson in one sentence: <strong>task state</strong> is the authoritative progress of the current task, a <strong>trace</strong> is the audit trail of what happened, and <strong>memory</strong> is retrievable information kept for later tasks. The three have different lifetimes and different levels of trust.</p>
+<p><strong>The running example for this lesson: the $100 refund from Day 2.</strong> A customer asks for one $100 refund. The refund agent’s worker sends the request to the payment provider with operation key <code>K1</code>. Keep this one story in mind; every term below is explained with it.</p>
+<p>A <strong>worker</strong> is one running process that executes agent tasks. Several workers may run at the same time so the service can handle more tasks, and any of them can crash and be restarted.</p>
+<p><strong>Task state</strong> is the structured record of where one task is now: its goal, its phase, its version, and any operation whose result is still unconfirmed. For the refund, the task state says “goal: refund $100; phase: running; pending operation: K1”. It is the record the worker reads to decide what to do next.</p>
+<p>A <strong>trace</strong> (also called an audit log) is an append-only history of events: which tool was called, with which key, what came back, and when. For the refund, the trace might contain “sent refund $100, K1” and later “no response: timeout”. A trace tells you what happened; it is not automatically the current authoritative state, and the model should not be allowed to rewrite it.</p>
+<p><strong>Memory</strong> is information kept so that <em>later</em> tasks can use it, such as a stable customer preference. Suppose this customer once told the agent “email me a short refund confirmation”. That preference can be stored as memory and retrieved for the customer’s next request. Memory is not the progress of today’s refund, and old memory must never override the current task goal or the rules about which tools may be used.</p>
+<p><strong>Durable state</strong> (also called <strong>persistence</strong>) is data written to storage that survives a process crash or restart, such as a database row or a file on disk. The model’s context, the text the model currently sees, is held by the running process and can disappear when the process dies. After a crash, the model’s context is therefore not necessarily equal to the durable state. The refund worker must persist its state transitions and the identifier of each tool call, so a restarted worker can reload them.</p>
+<p>The difference in one table:</p>
+<table style="width:100%;border-collapse:collapse"><tr><th style="border:1px solid #dbe3ef;padding:8px;text-align:left;background:#eef3fa">Record</th><th style="border:1px solid #dbe3ef;padding:8px;text-align:left;background:#eef3fa">Question it answers</th><th style="border:1px solid #dbe3ef;padding:8px;text-align:left;background:#eef3fa">In the refund story</th></tr>
+<tr><td style="border:1px solid #dbe3ef;padding:8px">Task state</td><td style="border:1px solid #dbe3ef;padding:8px">Where is this task now? Which operation is outstanding?</td><td style="border:1px solid #dbe3ef;padding:8px">“Running; pending K1; version 7.”</td></tr>
+<tr><td style="border:1px solid #dbe3ef;padding:8px">Trace</td><td style="border:1px solid #dbe3ef;padding:8px">What happened, step by step?</td><td style="border:1px solid #dbe3ef;padding:8px">“Sent refund $100, K1 → timeout → worker restarted.”</td></tr>
+<tr><td style="border:1px solid #dbe3ef;padding:8px">Memory</td><td style="border:1px solid #dbe3ef;padding:8px">What should later tasks remember?</td><td style="border:1px solid #dbe3ef;padding:8px">“Customer prefers a short email confirmation.”</td></tr></table>
+</section>
+
+<section><h2>5–20 min · Understand the mechanism</h2>
+<p><strong>Crash recovery</strong> is restarting after a crash and continuing a task from its durable state, without repeating or losing work. The key rule: on recovery, first check whether the external side effect already happened, and only then decide whether to retry.</p>
+<p>A <strong>side effect</strong> is a change made outside the agent’s own process, such as money actually leaving the merchant’s account in a refund. The agent cannot undo it by restarting, and it cannot see it directly; only the external system knows whether it happened.</p>
+<h3>The recovery example: pending, then crash</h3>
+<p>Follow the $100 refund one step at a time:</p>
+<ol><li>The worker saves the task state durably with <code>pending_operation_id = K1</code>. <strong>Pending</strong> means the operation was registered locally but its final outcome has not been confirmed.</li>
+<li>The worker sends “refund $100, K1” to the payment provider.</li>
+<li>The provider processes the refund. Before the response comes back, the worker crashes.</li>
+<li>A restarted worker reloads the durable task state. It sees “pending K1”.</li></ol>
+<p>Here is the trap: <strong>pending only says the local record has no success; it cannot prove the external refund did not succeed.</strong> The restarted worker has no way to tell these two histories apart:</p>
+<pre>History 1: saved pending K1 → sent refund → provider refunded $100 → worker crashed
+History 2: saved pending K1 → crashed before the request reached the provider</pre>
+<p>In history 1, sending the refund again would refund $200. In history 2, not retrying leaves the customer without the refund.</p>
+<p>The <strong>operation ID</strong> (here <code>K1</code>, the same thing Day 2 called an <strong>idempotency key</strong>) is the stable identifier of one logical operation. Recovery uses it in two ways:</p>
+<ul><li><strong>Query:</strong> ask the provider “what is the status of K1?” and update the local state from the answer.</li>
+<li><strong>Idempotent retry:</strong> send the same request again with the same K1, relying on the provider to recognize K1 and return the original result instead of refunding twice. This is safe only if the provider actually enforces that guarantee, and only while it still remembers the key (Day 2’s retention window).</li></ul>
+<p>If neither a status query nor a reliable idempotent retry is available, the task enters an <strong>unknown state</strong>: the outcome cannot be confirmed, so the agent stops automatic retries. It then needs <strong>human escalation</strong>: a person checks the provider’s records through a supported channel and decides what to do. Unknown is an honest state, not a failure.</p>
+<pre>Local task state                 Payment provider
+  save pending K1 (durable)
+  | --- refund $100, K1 -------> | processes refund
+  X worker crashes               |
+  (restarted worker loads pending K1)
+  | --- status of K1? ---------> |
+  | &lt;-- succeeded / failed ----- |  update local state
+  | &lt;-- no answer -------------- |  unknown → human escalation</pre>
+<p><strong>Read with a question in mind:</strong> under what assumption does this recovery design work? Which changed condition would overturn the conclusion? For example, it assumes the durable record of K1 survived the crash, and that the provider can answer a status query or deduplicate K1.</p>
+
+<h3>Independent variant: the lease expires while the old worker still runs</h3>
+<p>Now suppose the refund task is shared by several workers. A <strong>lease</strong> is a time-limited right to work on a task. A worker holds the lease until it expires; if the holder crashes or stops renewing it, another worker can take over after the expiry. Suppose worker A holds the lease, the lease expires, and worker B takes over. But A has not crashed: it was only slow, for example paused for a long time, and it is still running.</p>
+<p><strong>Question:</strong> is a lease alone enough to prevent two writes?</p>
+<details><summary>Open the variant analysis</summary>
+<p><strong>Not necessarily.</strong> The old worker A may keep running and send its refund after B has taken over. The task store or the provider needs a server-side check such as a <strong>fencing token</strong>, and the external system should also provide idempotency or an equivalent control.</p>
+<p>A <strong>fencing token</strong> is a number that increases every time a lease is granted. The worker sends its token with each write, and the receiving side remembers the highest token it has accepted and rejects any write with an older token. In the refund story: A got token 33, then B got token 34. The provider accepts B’s request with token 34. When the slow A later sends its request with token 33, the provider rejects it, because 33 is older than 34.</p>
+</details>
+<pre>Worker A             Lease service          Worker B          Provider
+  |-- acquire --------&gt;|
+  |&lt;- lease, token 33 -|
+  (A pauses)
+                       |  lease expires
+                       |&lt;-- acquire ----------|
+                       |--- lease, token 34 --&gt;|
+                       |                       |-- refund $100, K1, token 34 --&gt; accepted (highest = 34)
+  (A resumes)
+  |-- refund $100, K1, token 33 --------------------------------------------&gt; rejected (33 &lt; 34)</pre>
+<p>Two limits to remember. First, fencing only helps if the side that performs the write checks the token; a lease service alone cannot stop a slow worker. Second, if A’s request with token 33 reached the provider <em>before</em> B’s request with token 34, A’s refund happens first. Fencing prevents a stale write that arrives late; it does not remove the need for the provider to deduplicate by K1.</p>
+
+<h3>Version check: optimistic concurrency</h3>
+<p>A related local mechanism protects the task state itself. <strong>Optimistic concurrency control</strong> lets several workers proceed without locking, and detects conflicts at write time with a <strong>version check</strong>: an update succeeds only if the stored version is still the one the worker read. Suppose the refund task is at version 7 and both workers read it. Worker A writes “only if version is still 7, and set it to 8”. A succeeds. Worker B then tries to update with version 7, updates 0 rows, and learns the data has changed; B must re-read, merge, or hand off.</p>
+<pre>UPDATE tasks
+SET state = 'new state', version = version + 1
+WHERE task_id = ? AND version = 7</pre>
+<p>Many agent tasks can start with a version check. A short lease or per-key queue is only needed when a resource must be held exclusively and a conditional update or unique key is not enough. And neither a version check nor a lease can make the external refund atomic with the local record: they protect local state, not the payment provider.</p>
+</section>
+
+<section><h2>Check your understanding · Multiple choice</h2>
+<p>Choose independently first. There is one best answer per question; open the explanation after both have answered.</p>
+<fieldset><legend><strong>Q1 — Warm-up: three kinds of records.</strong> The restarted refund worker needs to know whether K1 is still outstanding. Which record is the authoritative progress of this task?</legend><label><input type="radio" name="q1"> A. The trace, because it lists every event.</label>
+<label><input type="radio" name="q1"> B. The durable task state, because it records the current phase and the pending operation.</label>
+<label><input type="radio" name="q1"> C. Memory, because it stores what the customer prefers.</label>
+<details><summary>Check Q1</summary>
+<p><strong>B.</strong> The trace is the history of events and may contain old or partial information; memory holds information for later tasks, such as preferences. The task state is the current authoritative progress, provided it was saved durably.</p>
+</details>
+</fieldset>
+<fieldset><legend><strong>Q2 — Pending after a crash.</strong> The restarted worker loads the task state and sees “pending K1”. What can it conclude?</legend><label><input type="radio" name="q2"> A. The refund did not happen, because success was never recorded.</label>
+<label><input type="radio" name="q2"> B. The local record has no success, but the provider may or may not have refunded; check K1 with the provider or use an idempotent retry.</label>
+<label><input type="radio" name="q2"> C. The refund happened, because pending means the request was sent.</label>
+<details><summary>Check Q2</summary>
+<p><strong>B.</strong> Pending only describes the local record. The worker cannot tell whether it crashed before or after the provider processed the refund.</p>
+</details>
+</fieldset>
+<fieldset><legend><strong>Q3 — Lease expiry.</strong> Worker A’s lease expired and worker B took over, but A is still running. Which design best protects the refund?</legend><label><input type="radio" name="q3"> A. A lease alone, because only one worker can hold it at a time.</label>
+<label><input type="radio" name="q3"> B. A longer lease, so that B takes over later.</label>
+<label><input type="radio" name="q3"> C. A fencing token checked by the side that performs the write, plus idempotency by K1 at the provider.</label>
+<details><summary>Check Q3</summary>
+<p><strong>C.</strong> A lease can expire while its holder is still running, and no lease length removes that possibility. The receiver must reject writes carrying an older token, and provider-side deduplication by K1 protects the refund itself.</p>
+</details>
+</fieldset>
+</section>
+
+<section><h2>20–35 min · Hands-on / design</h2>
+<p><strong>Exercise 1 — Single-worker event order.</strong> Draw the event order for one worker handling the $100 refund: save pending K1 durably, send the refund, crash, restart, recover. Mark on your drawing the point where the outcome becomes unknown to the worker, and what the restarted worker reads first.</p>
+<p><strong>Exercise 2 — Two workers racing.</strong> Write down how two workers can compete for the same refund task, where the conflict happens, and which control you would use (version check, lease, fencing token, provider idempotency). Say for each control what it protects and what it does not protect.</p>
+<p>You may first explain the design aloud, look up syntax, or direct an assistant to write. Record separately which parts had assistance and which you completed independently.</p>
+<details><summary>Reference sketch — open after drawing</summary>
+<p><strong>Single worker:</strong></p>
+<pre>1. Worker saves task state: pending K1 (durable), version 7 → 8
+2. Worker sends "refund $100, K1" to provider
+3. Provider processes the refund
+4. Worker crashes before saving the result      ← outcome unknown to the worker
+5. Restarted worker loads durable task state: pending K1
+6. Worker queries provider: status of K1?
+     succeeded → save succeeded, clear pending
+     confirmed failure → save failed, clear pending
+     pending / unknown / not found / no answer
+                → keep K1, handoff → human escalation</pre>
+<p><strong>Two workers:</strong> the conflict is that both may believe they own the refund task, for example after A’s lease expired while A was still running. A version check stops a stale worker from overwriting a newer <em>local</em> task state. A lease limits who should work on the task, but not a slow holder. A fencing token lets the receiver reject late writes from an old holder. Provider idempotency by K1 protects the refund from being issued twice. None of the local controls alone removes the uncertainty about the external refund.</p>
+</details>
+
+<h3>Optional coding practice</h3>
+<p><strong>Scope:</strong> a local, in-memory teaching mock; it cannot guarantee safe production payments or simulate distributed persistence. Implement <code>recover()</code>, which decides the next local task state from the provider’s status of the pending operation, and <code>accept_write()</code>, which models a provider that checks fencing tokens. <code>recover()</code> must never resend the refund. You can pair-program or ask for Python syntax help.</p>
+<pre>def recover(local_state, provider_status):
+    # Return a new task-state dict; never resend the refund.
+    pass
+
+def accept_write(highest_token_seen, request_token):
+    # Accept only if request_token is not older than the highest token seen.
+    pass</pre>
+<p><a href="day3_recovery_practice.py" download>Download the Python starter and tests</a> · <a href="day3-recovery-practice.zip" download>Download ZIP</a>. Run <code>python3 day3_recovery_practice.py</code>. It intentionally begins with failing <code>NotImplementedError</code>s; implement the TODOs, then rerun. Syntax help and pair-programming are fine.</p>
+<p><strong>Independent transfer:</strong> Each person predicts a new case before running it. Learner A: the local state has no pending operation, and the provider status is “succeeded”; predict the returned state. Learner B: the highest token seen is 34, and a request arrives with token 34 again and then with token 33; predict which writes are accepted, and explain why an equal token is not stale.</p>
+<details><summary>Expected behavior (no full code)</summary>
+<p><code>recover()</code> returns an unchanged copy when there is no pending operation, and it never changes the caller’s dict. With a pending K1 and provider status “succeeded”, it marks the task succeeded and clears the pending operation; with “failed”, it marks a confirmed failure and clears it; with “pending”, “unknown” or “not_found”, it keeps K1 and sets the status to “handoff” so a person can investigate. <code>accept_write()</code> accepts a token equal to or greater than the highest token seen and rejects an older one. This only tests sequential in-memory behavior.</p>
+</details>
+</section>
+
+<section><h2>35–42 min · Challenge question</h2>
+<p><strong>Challenge:</strong> worker A calls the external refund tool with K1 and then crashes; the result has not yet been written to the local state. Worker B takes over. Can B just retry? Why or why not?</p>
+<p><strong>Known:</strong> the local state still says pending K1; A crashed after calling the tool. <strong>Unknown:</strong> whether the provider processed the refund.</p>
+<label for="a">Your reasoning (saved in this browser only)</label>
+<textarea id="a"></textarea>
+<details><summary>Open the reference analysis after you finish</summary>
+<p>No, B cannot assume the refund was not executed. Pending only says the local record has no success. B should query the provider with the stable operation ID K1, or make an idempotent retry with the same K1 if the provider enforces that guarantee. With several workers, an atomic lease or version check can decide which worker owns the local task, but a lock by itself cannot remove the uncertainty about the external side effect.</p>
+</details>
+</section>
+
+<section><h2>Discuss and swap roles · optional</h2>
+<p>Learner A answers question 1 while Learner B challenges or adds one point; switch roles for question 2. Separate technical reasoning from English phrasing and record whether either learner received a hint.</p>
+<h3>Question 1 — Agent behavior</h3>
+<p>In an interview: “Your agent crashed while processing a refund. How does it recover?” Explain what the restarted worker reads, what it checks, and when it stops and escalates.</p>
+<details><summary>Sample answer to question 1</summary>
+<p>“The restarted worker loads the durable task state, not the chat history. If a pending operation ID is recorded, it asks the provider for that operation’s status. If the provider confirms success, it updates the local state; if the status cannot be confirmed, it keeps the operation ID, marks the outcome unknown, and escalates to a human instead of resending.”</p>
+</details>
+<h3>Question 2 — Concurrency</h3>
+<p>Why is a lease alone not enough to prevent two workers from writing, and how does a fencing token help? What must the external system still provide?</p>
+<details><summary>Sample answer to question 2</summary>
+<p>“A lease expires after a fixed time, but the old holder may still be running and send a write later. A fencing token increases with every lease grant, and the receiver rejects writes with an older token. The external payment provider should still deduplicate by the operation ID, because fencing does not replace idempotency for the refund itself.”</p>
+</details>
+</section>
+
+<section><h2>42–45 min · Acceptance and record</h2>
+<p>Submit your diagram, design or calculation and your reasoning for the challenge question, and mark which parts had help and which you completed independently. <strong>Success:</strong> you can restate the key mechanism (persist state transitions and the operation ID; on recovery, check the external side effect before retrying), name at least one limitation (for example, a lease alone, or no status query and no idempotency at the provider), and explain the challenge conclusion. A skill without evidence is marked as not yet verified.</p>
+<label for="b">Notes (stored in this browser only; previously saved Day 3 notes are retained)</label>
+<textarea id="b"></textarea></section>
+<nav><a href="day-02.html">Day 2</a><a href="day-04.html">Day 4</a></nav></main><script>const t=document.querySelector('#a'),k='course-d3';t.value=localStorage.getItem(k)||'';t.addEventListener('input',()=>localStorage.setItem(k,t.value));const n=document.querySelector('#b'),m='course-d3-notes';n.value=localStorage.getItem(m)||'';n.addEventListener('input',()=>localStorage.setItem(m,n.value));</script></body></html>

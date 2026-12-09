@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TorchRec：推荐系统分布式训练讲义</title>
+  <style>
+    :root { --ink:#172033; --muted:#5c6980; --paper:#f7f9fc; --card:#ffffff; --line:#dce3ee; --blue:#2166d1; --blue-soft:#eaf2ff; --green:#127451; --green-soft:#e5f6ef; --orange:#a95106; --orange-soft:#fff0df; --red:#ad3644; }
+    * { box-sizing:border-box; }
+    body { margin:0; font-family: ui-sans-serif, system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif; color:var(--ink); background:var(--paper); line-height:1.65; }
+    header { color:#fff; background:linear-gradient(135deg,#142b5f,#2166d1); padding:56px max(24px,calc((100% - 1080px)/2)); }
+    header h1 { margin:0 0 8px; font-size:clamp(30px,5vw,48px); letter-spacing:-.04em; }
+    header p { margin:0; max-width:720px; color:#dce8ff; font-size:18px; }
+    nav { position:sticky; top:0; z-index:2; display:flex; overflow:auto; gap:4px; padding:10px max(16px,calc((100% - 1080px)/2)); background:rgba(255,255,255,.94); border-bottom:1px solid var(--line); backdrop-filter:blur(9px); }
+    nav a { flex:0 0 auto; color:var(--muted); text-decoration:none; padding:6px 10px; font-size:14px; border-radius:7px; }
+    nav a:hover { background:var(--blue-soft); color:var(--blue); }
+    main { width:min(1080px,100% - 32px); margin:32px auto 80px; }
+    section { background:var(--card); border:1px solid var(--line); border-radius:16px; padding:clamp(22px,4vw,42px); margin:24px 0; box-shadow:0 5px 18px rgba(20,43,95,.04); }
+    h2 { margin:0 0 16px; font-size:28px; letter-spacing:-.025em; }
+    h3 { margin:26px 0 8px; font-size:20px; }
+    p { margin:10px 0; }
+    .lede { font-size:19px; color:#293853; }
+    .takeaway { border-left:4px solid var(--blue); background:var(--blue-soft); border-radius:0 10px 10px 0; padding:15px 18px; margin:20px 0; }
+    .diagram { margin:24px 0; padding:22px; border-radius:12px; background:#fbfcff; border:1px solid var(--line); overflow:auto; }
+    .diagram-title { margin:0 0 15px; font-weight:700; color:var(--muted); font-size:14px; }
+    .row { display:flex; align-items:stretch; gap:12px; min-width:680px; }
+    .box { flex:1; padding:13px 10px; border:1px solid var(--line); border-radius:10px; text-align:center; background:#fff; font-weight:650; }
+    .box small { display:block; font-weight:400; color:var(--muted); margin-top:4px; }
+    .blue { background:var(--blue-soft); border-color:#b9d2fb; color:#174b9c; }
+    .orange { background:var(--orange-soft); border-color:#ffd0a2; color:#914505; }
+    .green { background:var(--green-soft); border-color:#b7e8d5; color:#075d3d; }
+    .arrow { display:flex; align-items:center; font-size:24px; color:var(--muted); }
+    .gpu-grid { display:grid; grid-template-columns:repeat(4,1fr); gap:10px; min-width:620px; }
+    .gpu { min-height:106px; border-radius:10px; padding:12px; border:1px solid var(--line); background:#fff; }
+    .gpu strong { display:block; }
+    .memory { margin-top:8px; padding:7px 4px; text-align:center; border-radius:6px; font-size:13px; }
+    .full { background:var(--orange-soft); color:var(--orange); }
+    .shard { background:var(--green-soft); color:var(--green); }
+    table { width:100%; border-collapse:collapse; margin:16px 0; font-size:15px; }
+    th,td { padding:11px 12px; text-align:left; border-bottom:1px solid var(--line); vertical-align:top; }
+    th { color:var(--muted); font-size:13px; }
+    code { background:#edf1f7; padding:2px 5px; border-radius:4px; color:#31415f; }
+    .quiz { margin-top:28px; padding:20px; border-radius:12px; background:#fbfcff; border:1px solid #cddbf0; }
+    .quiz h3 { margin:0 0 8px; color:#174b9c; }
+    .options { display:grid; gap:9px; margin:14px 0; }
+    .option { display:flex; align-items:flex-start; gap:9px; border:1px solid var(--line); padding:10px 12px; border-radius:8px; background:white; cursor:pointer; }
+    .option:hover { border-color:#9bbdf2; background:#f8fbff; }
+    .option input { margin-top:6px; }
+    button { border:0; color:white; background:var(--blue); padding:9px 14px; border-radius:8px; cursor:pointer; font:inherit; font-weight:650; }
+    button:hover { background:#174b9c; }
+    .feedback { display:none; margin:12px 0 0; padding:10px 12px; border-radius:8px; }
+    .feedback.good { display:block; color:#075d3d; background:var(--green-soft); }
+    .feedback.bad { display:block; color:#8f2634; background:#feecee; }
+    .term-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+    .term { border:1px solid var(--line); border-radius:10px; padding:14px; }
+    .term b { color:var(--blue); }
+    .decision { display:grid; grid-template-columns:1fr 1fr; gap:16px; }
+    .decision > div { padding:17px; border-radius:10px; }
+    .choose { background:var(--green-soft); } .wait { background:var(--orange-soft); }
+    footer { padding:32px; text-align:center; color:var(--muted); font-size:14px; }
+    @media (max-width:650px) { .term-grid,.decision { grid-template-columns:1fr; } table { font-size:13px; } }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>TorchRec：推荐系统分布式训练</h1>
+    <p>从“为什么纯 DDP 不够”开始，理解 embedding 分片、all-to-all 与 TorchRec 的真实边界。</p>
+  </header>
+  <nav>
+    <a href="#one">一句话</a><a href="#ddp">DDP 的边界</a><a href="#torchrec">TorchRec 原理</a><a href="#fsdp-deep">FSDP 深入</a><a href="#tp-pp-deep">TP / PP</a><a href="#source-walkthrough">源码导读</a><a href="#gem-sequences">GEM 长序列</a><a href="#train-serving">训练与推理</a><a href="#decision">怎么选</a>
+  </nav>
+  <main>
+    <section id="lookup">
+      <h2>第 1 课：什么是 embedding lookup？</h2>
+      <p class="lede">把 embedding 表想成一本字典：输入一个 ID，取出它对应的向量，也就是表里的一行。</p>
+      <table><thead><tr><th>商品 ID</th><th>维度 0</th><th>维度 1</th><th>维度 2</th></tr></thead><tbody><tr><td>0</td><td>0.1</td><td>0.3</td><td>-0.2</td></tr><tr><td>1</td><td>0.4</td><td>-0.1</td><td>0.8</td></tr><tr><td><b>2</b></td><td><b>0.7</b></td><td><b>0.2</b></td><td><b>0.5</b></td></tr></tbody></table>
+      <div class="takeaway">输入商品 ID 2 → 返回向量 <code>[0.7, 0.2, 0.5]</code>。一个 batch 可能只访问大表中的少数几行。</div>
+      <div class="quiz"><h3>小测：查表</h3><p>如果输入 ID 是 2，lookup 会返回什么？</p><div class="options"><label class="option"><input type="radio" name="q0" value="a">整张表</label><label class="option"><input type="radio" name="q0" value="b">ID 2 对应的向量</label><label class="option"><input type="radio" name="q0" value="c">所有 ID 的平均值</label></div><button onclick="check('q0','b',this)">检查答案</button><div class="feedback"></div></div>
+    </section>
+    <section id="one">
+      <h2>一句话结论</h2>
+      <p class="lede"><b>TorchRec 不是要取代 DDP。</b>最常见的做法是：TorchRec 负责超大、稀疏的 embedding；DDP 继续负责规整的 dense tower。</p>
+      <div class="diagram">
+        <p class="diagram-title">推荐模型的 hybrid parallel 结构</p>
+        <div class="row"><div class="box">样本<br><small>dense feature + sparse IDs</small></div><div class="arrow">→</div><div class="box blue">TorchRec<br><small>分片 embedding lookup</small></div><div class="arrow">→</div><div class="box green">DDP dense tower<br><small>MLP / cross / task heads</small></div><div class="arrow">→</div><div class="box">loss</div></div>
+      </div>
+      <div class="takeaway"><b>要记住：</b>争论不该是 “TorchRec vs DDP”，而是 “对 sparse embedding，还要不要让每个 rank 都复制整张表”。</div>
+      <div class="quiz" data-answer="b">
+        <h3>小测 1</h3><p>以下哪个是最典型的 TorchRec + DDP 分工？</p>
+        <div class="options"><label class="option"><input type="radio" name="q1" value="a">TorchRec 管全部 dense MLP，DDP 只管 dataloader</label><label class="option"><input type="radio" name="q1" value="b">TorchRec 管分片 embedding，DDP 管 dense tower 的数据并行</label><label class="option"><input type="radio" name="q1" value="c">两者不能在同一个模型里使用</label></div>
+        <button onclick="check('q1','b',this)">检查答案</button><div class="feedback"></div>
+      </div>
+    </section>
+
+    <section id="ddp">
+      <h2>1. 纯 DDP 的边界在哪里？</h2>
+      <p>DDP 的假设很朴素：每张 GPU 有<strong>完整参数副本</strong>，各自处理不同 batch；反向时做 gradient all-reduce，让所有副本保持一致。这对 dense MLP 很自然。</p>
+      <div class="diagram"><p class="diagram-title">同一张 embedding 表在 4 张 GPU 上的存放方式</p><div class="gpu-grid"><div class="gpu"><strong>GPU 0</strong><div class="memory full">完整表 A–Z</div></div><div class="gpu"><strong>GPU 1</strong><div class="memory full">完整表 A–Z</div></div><div class="gpu"><strong>GPU 2</strong><div class="memory full">完整表 A–Z</div></div><div class="gpu"><strong>GPU 3</strong><div class="memory full">完整表 A–Z</div></div></div><p style="margin:14px 0 0;color:var(--orange)">纯 DDP：表、梯度、optimizer state 都按 GPU 数复制。</p></div>
+      <p>这不是 DDP “不快”，而是推荐 embedding 的容量模式不匹配：一个 batch 只访问少数 ID，但表可能达到十亿行。若整表加 optimizer state 单卡放不下，再优化 all-reduce 也不能消除“每卡完整复制”这个约束。</p>
+      <div class="quiz" data-answer="c"><h3>小测 2</h3><p>若一张 embedding 表连同 optimizer state 有 240 GB，而每张 GPU 仅可用 80 GB HBM，优化 DDP 的通信能让纯 DDP 直接容纳它吗？</p><div class="options"><label class="option"><input type="radio" name="q2" value="a">能，只要把 all-reduce 调到足够快</label><label class="option"><input type="radio" name="q2" value="b">能，只需增大 batch size</label><label class="option"><input type="radio" name="q2" value="c">不能；纯 DDP 的完整副本容量约束仍在</label></div><button onclick="check('q2','c',this)">检查答案</button><div class="feedback"></div></div>
+    </section>
+
+    <section id="torchrec">
+      <h2>2. TorchRec 到底做了什么？</h2>
+      <p>TorchRec 把 embedding 看作可分片资源：每张 GPU 只持有表的一部分。对于某个 ID，训练 rank 把它发给持有该行的 GPU，拿到向量后再回到原样本顺序进入 dense tower。</p>
+      <div class="diagram"><p class="diagram-title">Row-wise sharding：一张表按行切到 4 张 GPU</p><div class="gpu-grid"><div class="gpu"><strong>GPU 0</strong><div class="memory shard">rows 0–25%</div></div><div class="gpu"><strong>GPU 1</strong><div class="memory shard">rows 25–50%</div></div><div class="gpu"><strong>GPU 2</strong><div class="memory shard">rows 50–75%</div></div><div class="gpu"><strong>GPU 3</strong><div class="memory shard">rows 75–100%</div></div></div></div>
+      <div class="diagram"><p class="diagram-title">以 GPU 0 为例：row-wise 查表（示意）</p><p>假设 GPU 0 保存 ID 0–49，GPU 1 保存 ID 50–99。GPU 0 的样本需要 ID 7 和 51；GPU 1 的样本需要 ID 9 和 80。</p><div class="row"><div class="box blue">GPU 0 的 batch<small>需要 7、51</small></div><div class="arrow">→</div><div class="box orange">交换 ID<small>0 → 1：51<br>1 → 0：9</small></div><div class="arrow">→</div><div class="box green">本地 HBM lookup<small>GPU 0 查 7、9<br>GPU 1 查 51、80</small></div><div class="arrow">→</div><div class="box blue">结果分发<small>GPU 0 获得 E(7)、E(51)<br>GPU 1 获得 E(9)、E(80)</small></div></div><p>输入 ID 通过 all-to-all 等分发；结果如何回传或归约取决于分片与 pooling 实现。训练的 backward 还要把相应梯度传回分片并更新。</p></div>
+      <div class="diagram"><p class="diagram-title">带宽与通信：三条不同的数据路径</p><table><thead><tr><th>路径</th><th>例子</th><th>可能的限制</th></tr></thead><tbody><tr><td>GPU 内部</td><td>GPU 0 从自己的 HBM 读取 embedding 行</td><td>HBM 带宽、随机访问、缓存命中</td></tr><tr><td>GPU ↔ GPU</td><td>GPU 0 和 GPU 1 交换 ID 或结果</td><td>NVLink / PCIe / 网络带宽、延迟、拓扑、热点</td></tr><tr><td>CPU 内存 ↔ GPU</td><td>表或数据被 offload 在主机内存，需取回 GPU</td><td>主机与 GPU 的传输带宽、延迟、缓存命中</td></tr></tbody></table><p><b>不必先复制到 CPU 才能 GPU 间通信。</b>具体可用的直接路径取决于硬件、拓扑与通信库；跨机器还涉及网络。</p><p>通信是数据交换这个过程；带宽是某条路径单位时间可承载的数据量。通信耗时还受消息大小、延迟、并发和拥塞影响。</p></div>
+      <p><b>All-to-all 并不是“白白增加的开销”。</b>它是用“只通信本 batch 访问的 sparse 数据”，换取“不把整张巨大表复制到每张卡”。TorchRec 的价值，是把这套路由、重排、反向梯度回传及其分片策略变成标准运行时能力。</p>
+      <div class="quiz" data-answer="a"><h3>小测 3</h3><p>row-wise sharding 中，ID = 902 落在 GPU 2 的 shard。处理该 ID 的关键动作是什么？</p><div class="options"><label class="option"><input type="radio" name="q3" value="a">把 ID 路由到 GPU 2 lookup，再把向量送回需要它的 rank</label><label class="option"><input type="radio" name="q3" value="b">先复制整张表到本地 GPU</label><label class="option"><input type="radio" name="q3" value="c">只对 dense gradient 做 all-reduce，不需要 lookup 通信</label></div><button onclick="check('q3','a',this)">检查答案</button><div class="feedback"></div></div>
+    </section>
+
+    <section id="optimizer-math">
+      <h2>进阶：梯度通信与 optimizer 显存账</h2>
+      <div class="diagram"><p class="diagram-title">两卡、同一张表：一次训练步骤（逻辑示意）</p><div class="row"><div class="box orange">DDP：每卡完整表<small>本地 lookup → 同步梯度 → 每卡更新副本</small></div><div class="box green">Row-wise：每卡部分行<small>路由 ID → lookup / 返回 → 梯度回 owner → owner 更新</small></div></div><p>DDP 前向无需跨卡查表；分片方案无需向每卡同步完整参数副本。实际通信量取决于具体实现。</p></div>
+      <div class="takeaway"><b>通信计数口径：</b>八张卡各发起十万次远程查询时，把每张卡发起查询对应的 103.2 MB 乘八，可得所有查询的全局逻辑传输量；每条消息只算一次，不能再把 owner 的响应重复相加。如果统计每张卡的发送加接收再求和，同一条消息在发送端和接收端各计一次。两种口径应分别标注，且不等于物理链路字节数。</div>
+      <h3>先算显存：100 万行 × 128 维</h3><p>假设权重和状态均为 FP32，每个数字 4 字节；以下为十进制 MB，忽略梯度、激活和其他开销。</p>
+      <table><thead><tr><th>方案</th><th>权重</th><th>optimizer 状态</th><th>合计</th></tr></thead><tbody><tr><td>SGD，无动量</td><td>512 MB</td><td>0</td><td>512 MB</td></tr><tr><td>普通 Adam</td><td>512 MB</td><td>两份逐元素状态，1024 MB</td><td>1536 MB</td></tr><tr><td>Row-wise Adagrad</td><td>512 MB</td><td>每行一个 FP32 累计值，4 MB</td><td>516 MB</td></tr><tr><td>Partial row-wise Adam</td><td>512 MB</td><td>一份逐元素 + 一份逐行，516 MB</td><td>1028 MB</td></tr></tbody></table>
+      <p>状态精度、额外状态、实现及配置会改变数字。Row-wise Adagrad 不是普通 Adagrad 的无损压缩：它改变了各维度使用的自适应统计方式，需要验证模型质量。<a href="https://docs.pytorch.org/FBGEMM/fbgemm_gpu/python-api/tbe_ops_training.html">FBGEMM 状态说明</a></p>
+      <h3>再算通信：不要把 optimizer 状态当成梯度</h3><p>假设一个远程 ID 是 8 字节，返回向量 128 维 FP32 是 512 字节，反向梯度向量也为 512 字节。忽略元数据、pooling、重复 ID、协议和其他优化，一次远程访问的逻辑数据约为 8 + 512 + 512 = 1032 字节。状态保存在 owner 上，通常不因为每次梯度传输就被一起发送。</p>
+      <div class="quiz" id="communication-question"><h3>计算题：远程 lookup 通信量</h3><p>假设每个 rank 发起 10 万次远程 lookup。每次发送 8 字节 ID，接收 512 字节 embedding，反向发送 512 字节梯度。忽略重复 ID、pooling、协议和元数据。</p><p><b>问题：</b>仅统计某 rank 自己发起的这些查询，其发送与接收的逻辑数据量合计大约是多少？（不计它作为 owner 服务其他 rank；1 MB = 100 万字节）</p><div class="options"><label class="option"><input type="radio" name="q11" value="a">51.2 MB</label><label class="option"><input type="radio" name="q11" value="b">103.2 MB</label><label class="option"><input type="radio" name="q11" value="c">1,032 MB</label></div><button onclick="checkAdvanced('q11','b',this,'每次合计 8 + 512 + 512 = 1,032 字节；乘以 10 万次得到 103.2 MB。')">检查答案</button><div class="feedback" aria-live="polite"></div></div>
+      <details><summary>展开：DDP 的 ring all-reduce 对照和计算题答案</summary><p><b>Ring（环）all-reduce</b> 是一种实现梯度聚合的通信算法。参与者按逻辑环传递分块；通常先做 reduce-scatter，让每张卡获得一部分已聚合的梯度，再做 all-gather，让每张卡拿到完整结果。逻辑环不一定是物理连线形状。</p><p>以两张 GPU、512 MB 稠密梯度为例：每卡分成两个 256 MB 块。第一阶段各发一块并接收另一块，聚合后每卡拥有一块结果；第二阶段各发出自己拥有的聚合块，并接收缺少的一块。合计<b>每卡发送 512 MB、接收 512 MB</b>。这是理想化 ring 算法的字节计数，并非所有 all-reduce 都采用 ring。</p><p>上一题的 10 万次远程访问合计是 103.2 MB，其中请求 rank 发送 52 MB、接收 51.2 MB；这里只算请求 rank 发起的访问。若每卡还作为 owner 服务同样数量的对方请求，它也会承担相应的接收与发送，不能把 103.2 MB 直接当作该卡全部收发流量。比较需统一每卡发送、接收或全链路的口径。实际结果还受 sparse DDP、pooling、去重和实现影响。</p></details>
+      <div class="quiz"><h3>进阶题 1：显存</h3><p>100 万行、128 维 FP32，忽略额外状态；row-wise Adagrad 的累计状态大约是多少？</p><div class="options"><label class="option"><input type="radio" name="q8" value="a">4 MB</label><label class="option"><input type="radio" name="q8" value="b">512 MB</label><label class="option"><input type="radio" name="q8" value="c">1024 MB</label></div><button onclick="checkAdvanced('q8','a',this,'每行一个 FP32 累计值：100 万 × 4 字节 = 4 MB。')">检查答案</button><div class="feedback" aria-live="polite"></div></div>
+      <div class="quiz"><h3>进阶题 2：通信</h3><p>保持每次远程 lookup 的向量与梯度精度不变，仅把 Adam 换成 row-wise Adagrad，能否断定网络梯度流量缩小 128 倍？</p><div class="options"><label class="option"><input type="radio" name="q9" value="a">可以，状态缩小即梯度通信同比缩小</label><label class="option"><input type="radio" name="q9" value="b">不可以；状态大小和传输的梯度向量是两回事</label><label class="option"><input type="radio" name="q9" value="c">可以，梯度必然变成每行一个数</label></div><button onclick="checkAdvanced('q9','b',this,'逐行累计状态主要影响内存；向量梯度仍可能有 128 维，具体通信还取决于实现。')">检查答案</button><div class="feedback" aria-live="polite"></div></div>
+      <div class="quiz"><h3>进阶题 3：判断瓶颈</h3><p>同样的分片方案，远程访问次数翻十倍、表大小不变；以下哪项最合理？</p><div class="options"><label class="option"><input type="radio" name="q10" value="a">参数显存必然翻十倍</label><label class="option"><input type="radio" name="q10" value="b">通信量可能大幅增加，但去重、pooling 和实际路径会影响比例</label><label class="option"><input type="radio" name="q10" value="c">因为状态是逐行，通信量一定不变</label></div><button onclick="checkAdvanced('q10','b',this,'访问次数改变通信工作；表参数大小不随 batch 访问次数直接变化。')">检查答案</button><div class="feedback" aria-live="polite"></div></div>
+    </section>
+    <section id="strategies">
+      <h2>3. Table-wise、row-wise 和 all-to-all</h2>
+      <p><b>Table-wise：</b>每张完整的表放在一个 rank；不同的表可以分配给不同的 GPU。单张表及其相关状态仍必须放得下负责它的设备。</p>
+      <p><b>Row-wise：</b>把同一张表按行切开，每张 GPU 保存一部分。需要查询时，ID 会被路由到拥有对应行的 rank。</p>
+      <div class="diagram"><p class="diagram-title">两种分法</p><div class="row"><div class="box orange">Table-wise GPU 0<small>完整 App 表</small></div><div class="box orange">Table-wise GPU 1<small>完整 Pixel 表</small></div><div class="box green">Row-wise GPU 0<small>App 表前一半行</small></div><div class="box green">Row-wise GPU 1<small>App 表后一半行</small></div></div></div>
+      <p><b>All-to-all</b> 是各 rank 互相发送不同数据：例如每个 rank 把 ID 发给持有对应表或分片的 rank。相比之下，<b>all-reduce</b> 是把各 rank 的值聚合，例如同步 dense 梯度。具体结果分发和 pooling 的实现随策略变化。</p>
+      <div class="quiz"><h3>小测：分片</h3><p>一张表大到单卡无法容纳，哪种策略可以把这张表按行分到多卡？</p><div class="options"><label class="option"><input type="radio" name="q6" value="a">Table-wise</label><label class="option"><input type="radio" name="q6" value="b">Row-wise</label><label class="option"><input type="radio" name="q6" value="c">每卡复制完整表</label></div><button onclick="check('q6','b',this)">检查答案</button><div class="feedback"></div></div>
+    </section>
+    <section id="terms">
+      <h2>3. 关键术语</h2>
+      <div class="term-grid"><div class="term"><b>Embedding table</b><br>ID 映射到向量的大表；表大小、维度及 optimizer state 决定内存压力。</div><div class="term"><b>Sparse feature</b><br>取值是一个或多个 ID 的特征，例如浏览历史、关键词、类目。</div><div class="term"><b>KeyedJaggedTensor (KJT)</b><br>表达多个 key、每个样本长度不同的 sparse feature，尽量避免 padding。</div><div class="term"><b>Embedding bag</b><br>对多个 ID 的向量做 sum / mean 等 pooled 聚合，变成固定长度输出。</div><div class="term"><b>Sharding planner</b><br>根据表大小、batch、拓扑与 HBM 约束，为表选择分片方案。</div><div class="term"><b>DistributedModelParallel (DMP)</b><br>TorchRec 的分布式模型包装层；负责分片模块的通信与执行，不等同于 vanilla DDP。</div></div>
+      <h3>常见 sharding 策略</h3>
+      <table><thead><tr><th>策略</th><th>表如何放</th><th>适用直觉</th></tr></thead><tbody><tr><td>data-parallel</td><td>每卡完整复制</td><td>小表，通信路径简单</td></tr><tr><td>table-wise</td><td>整张表放在一张卡</td><td>多张小/中表，表间分配</td></tr><tr><td>row-wise</td><td>按 vocab 行切分</td><td>超大表的常见选择</td></tr><tr><td>column-wise</td><td>按 embedding 维度切分</td><td>某些宽向量与特定拓扑</td></tr></tbody></table>
+    </section>
+
+    <section id="dense">
+      <h2>Dense 怎么并行？96 GB 怎么算？</h2>
+      <p>Dense tower 能放下时，DDP 常是合适基线；如果 dense 参数、梯度和优化器状态过大，可以评估 FSDP 等分片方式。Tensor parallel 切分层内运算，pipeline parallel 则把不同层分到不同设备；它们各有通信和集成成本。</p>
+      <div class="takeaway"><b>96 GB 是整卡显存预算，不是表大小阈值。</b>训练时还要算 embedding 和 dense 的参数、梯度、优化器状态、激活、通信缓冲及余量。具体占用取决于精度、优化器和实现。</div>
+      <p>表和完整训练状态都放得下时，TorchRec 的优化 lookup、KJT 和多表批量执行仍可能有价值；也可能被数据打包和重排成本抵消。先测现有 DDP，再分别测试去重、表批量 lookup 和 TorchRec，比较端到端耗时与显存。</p>
+      <div class="quiz"><h3>小测：显存</h3><p>embedding 权重小于 96 GB，是否保证训练能放进 96 GB GPU？</p><div class="options"><label class="option"><input type="radio" name="q7" value="a">保证</label><label class="option"><input type="radio" name="q7" value="b">不保证，还要算训练状态和其他占用</label></div><button onclick="check('q7','b',this)">检查答案</button><div class="feedback"></div></div>
+    </section>
+    <section id="deep-patterns">
+      <h2>进阶讲义 A：Embedding sharding patterns</h2>
+      <p>设一张表有 8 行、每行 4 维。行表示 ID，列表示一个 ID 的 embedding 分量。下图表示参数放置，不表示每一步必须传整张表。</p>
+      <div class="diagram"><p class="diagram-title">同一张表的三种布局（两张 GPU）</p><div class="row"><div class="box orange">Data parallel<small>GPU 0：全部 8 行 × 4 维<br>GPU 1：全部 8 行 × 4 维</small></div><div class="box green">Row-wise<small>GPU 0：行 0–3 × 4 维<br>GPU 1：行 4–7 × 4 维</small></div><div class="box blue">Column-wise<small>GPU 0：全部行 × 维 0–1<br>GPU 1：全部行 × 维 2–3</small></div></div></div>
+      <h3>1. Data parallel：复制换本地 lookup</h3><p>每卡保存完整表。前向查表本地完成；训练需要让副本的更新保持一致。小表可以是好选择，但显存和状态在每卡重复。同步的实际通信取决于梯度格式及实现。</p>
+      <h3>2. Table-wise：按表放置</h3><p>App 表完整放 GPU 0，Pixel 表完整放 GPU 1。每个 rank 将查询送到对应表的 owner；一个表不被切开。适合多张能单卡容纳、负载相对可平衡的表。若 App 表特别热，GPU 0 的 HBM、计算和链路可能成为热点；即便表大小一致，访问量不同也会不均衡。</p>
+      <h3>3. Row-wise：按 ID 行切</h3><p>根据 ID 找到拥有该行的 rank。GPU 0 需要 ID 6 时，将请求路由给 GPU 1；owner 查出自己的行，再按照输出策略分发或归约。大表可跨卡容纳，但输入路由和结果通信有成本。若热点 ID 集中在一个 shard，均分行数不保证均分流量。</p>
+      <h3>4. Column-wise：按向量维度切</h3><p>同一个 ID 的前两维在 GPU 0，后两维在 GPU 1。一次 lookup 需要对应的列片段，输出需要按正确顺序组合。它能把宽向量分配到多卡，但要考虑 ID 分发、片段组合与通信；具体支持的维度和 kernel 约束要看版本。</p>
+      <h3>5. Table-row-wise / table-column-wise：利用节点拓扑</h3><p>先在节点层面放置表，再在一个节点内按行或列分片，旨在利用节点内较快的互连。适合多机且机内、机间带宽差异明显的情况；不意味着跨机通信消失。planner 会根据约束选择候选，实际 plan 仍需检查和实测。<a href="https://docs.pytorch.org/tutorials/advanced/sharding.html">PyTorch 分片教程</a></p>
+      <div class="quiz"><h3>挑战题：容量与热点</h3><p>四张 GPU；App 表能放入单卡，但占总查询的 90%，其余九张小表很冷。仅按表大小均匀分配 table-wise，最合理的结论是什么？</p><div class="options"><label class="option"><input type="radio" name="q12" value="a">内存均衡就保证吞吐均衡</label><label class="option"><input type="radio" name="q12" value="b">App 表 owner 可能因查询与通信热点成为瓶颈，应按访问分布测量并比较方案</label><label class="option"><input type="radio" name="q12" value="c">row-wise 保证任何热点 ID 的查询均匀分散</label></div><button onclick="checkAdvanced('q12','b',this,'表大小与访问频率是不同维度；row-wise 也可能因热点行集中而倾斜。')">检查答案</button><div class="feedback" aria-live="polite"></div></div>
+    </section>
+    <section id="deep-dense">
+      <h2>进阶讲义 B：Dense sharding 和并行策略</h2>
+      <p>Dense 与 sparse 的关键区别在访问模式：dense 层计算时通常使用整个权重矩阵；embedding lookup 每次只访问部分 ID 行。两者的“分片”不应混成同一种通信路径。</p>
+      <div class="diagram"><p class="diagram-title">两卡训练：参数在哪里、什么时候通信？</p><div class="row"><div class="box orange">DDP<small>每卡完整参数<br>各算本地 batch<br>梯度 all-reduce</small></div><div class="box green">FSDP<small>参数常态分片<br>计算前 all-gather<br>反向后 reduce-scatter</small></div><div class="box blue">Tensor parallel<small>切分层内矩阵计算<br>各卡算部分结果<br>层内通信组合</small></div></div></div>
+      <h3>DDP：优先基线</h3><p>每张卡有完整 dense 参数和 optimizer 状态，各自算不同样本，同步梯度后更新副本。它不会降低单卡模型状态容量，但计算路径清楚；若 dense 能放下且通信可接受，往往是值得优化的基线。</p>
+      <h3>FSDP：把状态分片，计算时按需聚合</h3><p>以 fully sharded 的方式为例，参数、梯度和 optimizer 状态分片保存；计算某个模块前通过 all-gather 取得该模块所需参数，反向后用 reduce-scatter 聚合并分发梯度。是否在 forward 后立即 reshard、分组大小与预取设置会影响峰值内存和通信。分片不是免费：组太大，峰值与等待可能上升；组太碎，小 collective 的开销可能增加。<a href="https://docs.pytorch.org/docs/stable/distributed.fsdp.fully_shard.html">PyTorch FSDP 文档</a></p>
+      <h3>Tensor parallel 与 pipeline parallel</h3><p>Tensor parallel 拆单层矩阵或 attention 的计算，层内频繁交换中间结果，适合单层过大或需要并行计算的情况，对互连敏感。Pipeline parallel 按层分阶段，将 microbatch 依次送过不同 GPU；需要处理阶段间传输、负载不均及流水线空转。</p>
+      <h3>与 TorchRec 怎么组合？</h3><p>一种常见架构是 sparse embedding 由 TorchRec 按表选择布局，dense 部分用 DDP。若 dense 自身状态太大，再评估 FSDP 或其他方案。组合时要核实版本兼容、进程组、optimizer 和 checkpoint；不能假设简单套两层包装就一定正确或高效。</p>
+      <div class="quiz"><h3>挑战题：FSDP 的取舍</h3><p>Dense 模型能用 DDP 放下且很快，换成 FSDP 后单卡状态变小。以下哪项判断正确？</p><div class="options"><label class="option"><input type="radio" name="q13" value="a">FSDP 一定更快，因为状态更小</label><label class="option"><input type="radio" name="q13" value="b">FSDP 可能因参数 all-gather 和梯度 reduce-scatter 带来额外开销，需比较端到端时间</label><label class="option"><input type="radio" name="q13" value="c">FSDP 让 dense 层不再需要完整参数参与计算</label></div><button onclick="checkAdvanced('q13','b',this,'FSDP 以通信和临时聚合换取常态分片；是否更快取决于模型和系统。')">检查答案</button><div class="feedback" aria-live="polite"></div></div>
+    </section>
+    <section id="fsdp-deep">
+      <h2>深入一：FSDP 的参数到底怎样移动？</h2>
+      <p>看一个具体例子：一个模块的参数是 W = [A, B]，两张 GPU 各自处理不同的本地 batch。常态下 GPU 0 持有 A 的 shard，GPU 1 持有 B 的 shard；这是稳定的归属，不代表每一步重新随机分配。</p>
+      <div class="diagram"><p class="diagram-title">All-gather：把每人的片段收集成完整参数</p><div class="row"><div class="box">GPU 0 持有 [A]</div><div class="arrow">⇄</div><div class="box">GPU 1 持有 [B]</div><div class="arrow">→</div><div class="box green">GPU 0 得到 [A,B]<small>计算自己的 batch</small></div><div class="box green">GPU 1 得到 [A,B]<small>计算自己的 batch</small></div></div><p>All-gather 是收集拼接，不是加法。每张卡临时得到当前模块的完整参数；它们处理的是不同样本。</p></div>
+      <div class="diagram"><p class="diagram-title">Reduce-scatter：先按位置聚合梯度，再分发各自负责的一片</p><div class="row"><div class="box blue">GPU 0 的梯度<small>[a₀, b₀]</small></div><div class="box blue">GPU 1 的梯度<small>[a₁, b₁]</small></div><div class="arrow">→</div><div class="box green">GPU 0 得到 a₀+a₁<small>更新自己的 A</small></div><div class="box green">GPU 1 得到 b₀+b₁<small>更新自己的 B</small></div></div><p>示例用求和；实际训练常按约定缩放或平均。结果是分片梯度，不是每张卡都拿到完整梯度。</p></div>
+      <h3>一次 forward / backward 的时间线</h3><div class="diagram"><div class="row"><div class="box">常态 shard<small>0:A；1:B</small></div><div class="arrow">→</div><div class="box blue">all-gather<small>各卡临时有 A+B</small></div><div class="arrow">→</div><div class="box">forward<small>各算自己的数据</small></div><div class="arrow">→</div><div class="box orange">reshard<small>释放完整参数的临时副本</small></div><div class="arrow">→</div><div class="box blue">backward 前再 all-gather</div><div class="arrow">→</div><div class="box green">reduce-scatter<small>各卡更新负责片段</small></div></div></div>
+      <p><b>你的担心完全成立：</b>如果 forward 后释放完整参数，backward 需要再 gather，通信可能成为瓶颈。普通 reshard 的重点是释放临时完整副本并回到已有 shard，而不是每次重新规划 owner；释放本身通常不需要一次“把完整参数重新发回各卡”的通信。</p>
+      <p><code>reshard_after_forward=True</code>：释放完整副本，节约显存，backward 再 gather；<code>False</code>：保留完整参数，减少一次 gather，但占更多显存。FSDP2 也支持部分 reshard；默认规则受版本和 root/non-root 影响。模块分组和预取可让通信与其他模块计算重叠，但网络慢、小模块过多或通信竞争时仍会卡。<a href="https://docs.pytorch.org/docs/stable/distributed.fsdp.fully_shard.html">FSDP2 官方说明</a></p>
+      <div class="quiz"><h3>挑战：显存与通信</h3><p>某模块 forward 后保留完整参数直到 backward，相比释放后再 gather，最准确的判断？</p><div class="options"><label class="option"><input type="radio" name="q14" value="a">显存通常更高，但可避免 backward 前重新 all-gather</label><label class="option"><input type="radio" name="q14" value="b">显存更低且通信必然更少</label><label class="option"><input type="radio" name="q14" value="c">每步都重新随机选择 shard owner</label></div><button onclick="checkAdvanced('q14','a',this,'保留完整参数是用显存换一次重新聚合的通信。')">检查答案</button><div class="feedback" aria-live="polite"></div></div>
+    </section>
+    <section id="tp-pp-deep">
+      <h2>深入二：Tensor parallel 和 pipeline parallel</h2>
+      <h3>“切一层矩阵”是什么意思？</h3><p>以线性层 Y = XW 为例，假设 W 按输出列切为 [W₀ | W₁]。GPU 0 算 XW₀，GPU 1 算 XW₁；两个结果按列拼起来就是完整 Y。不是把一层送到某张卡，而是<b>两张卡一起算同一层的不同部分</b>。</p>
+      <div class="diagram"><div class="row"><div class="box">输入 X</div><div class="arrow">→</div><div class="box blue">GPU 0：X × W₀<small>输出左半</small></div><div class="box blue">GPU 1：X × W₁<small>输出右半</small></div><div class="arrow">→</div><div class="box green">拼接 / 与下一层配合</div></div><p>也可按输入维度切 W，得到的是需要求和的部分结果。实际实现可让下一层直接消费分片，避免不必要的拼接；通信具体看布局。</p></div>
+      <p>Transformer 常按 attention head / 投影维度分担 Q、K、V 及输出投影，也会切 MLP；但不是必须把每个 tensor、每一层都以同一种方式切。QKV 的具体布局取决于 attention 架构、head 数、GQA 和实现。</p>
+      <h3>Pipeline parallel：按层分工</h3><div class="diagram"><div class="row"><div class="box orange">GPU 0<small>第 1–4 层</small></div><div class="arrow">→<br><small>activation</small></div><div class="box green">GPU 1<small>第 5–8 层</small></div></div><p>前向传激活，反向传激活梯度。microbatch 能让不同阶段同时工作，但阶段空转（bubble）和负载不均会影响效率。</p></div>
+      <p><b>差别：</b>TP 切一层内部的工作，层内常有频繁通信；PP 沿模型深度切层，在阶段边界传激活。两者可组合，也都可能因通信和调度而变慢。</p>
+      <h3>到底是什么太大？为什么不直接缩小？</h3><p>可能是参数与 optimizer 状态太大，也可能是 activation 因 batch、序列长度、隐藏维度或层数太大；先 profile 再选策略。减小 batch 可降低部分 activation，但改变吞吐、梯度噪声和训练配置，梯度累积也不能消除所有开销。缩短序列或缩小模型也许最划算，但可能损失长程信息或模型质量；是否值得由质量、成本和延迟实验决定，不是必须追求最大模型。</p>
+      <p><a href="https://docs.pytorch.org/tutorials/intermediate/TP_tutorial.html">PyTorch：Tensor parallel 图解与实操</a> · <a href="https://docs.pytorch.org/tutorials/intermediate/pipelining_tutorial.html">PyTorch：Pipeline parallel 教程</a> · <a href="https://docs.nvidia.com/megatron-core/developer-guide/latest/user-guide/parallelism-guide.html">NVIDIA：并行策略对照</a></p>
+      <div class="quiz"><h3>挑战：选择优化</h3><p>参数和 optimizer 状态能装下，但长序列 activation 导致 OOM；最合理的第一步？</p><div class="options"><label class="option"><input type="radio" name="q15" value="a">直接假设 FSDP 一定解决问题</label><label class="option"><input type="radio" name="q15" value="b">先量化 activation 峰值，比较 batch、checkpointing、序列与模型策略的质量和成本</label><label class="option"><input type="radio" name="q15" value="c">只增加 embedding 表行数</label></div><button onclick="checkAdvanced('q15','b',this,'FSDP 主要针对模型状态；activation 问题需针对实际来源分析。')">检查答案</button><div class="feedback" aria-live="polite"></div></div>
+    </section>
+    <section id="source-walkthrough">
+      <h2>深入三：TorchRec embedding lookup 源码导读</h2>
+      <p>以下对应公开仓库 main 分支的代码路径，具体名称和默认值会随版本变化；这是源码结构导读，不声称读过你们私有模型的代码。</p>
+      <div class="diagram"><div class="row"><div class="box">KJT<small>keys + values + lengths / offsets</small></div><div class="arrow">→</div><div class="box blue">input distribution<small>按表和 shard 路由</small></div><div class="arrow">→</div><div class="box green">grouped lookup<small>本地 kernel / pooling</small></div><div class="arrow">→</div><div class="box orange">output distribution<small>分发、归约、重排</small></div></div></div>
+      <h3>从 API 到执行</h3><p>第一步读 <a href="https://github.com/meta-pytorch/torchrec/blob/main/torchrec/modules/embedding_modules.py">embedding_modules.py</a>：未分片的 EmbeddingBagCollection 把 feature 转为字典，按表和 feature 调用 EmbeddingBag，再合并 pooled 输出；源码明确注明这个未分片实现不是性能优化路径。EmbeddingCollection 则保留非 pooled 的逐 ID 结果，对长序列尤其重要。</p><p>第二步读 <a href="https://github.com/meta-pytorch/torchrec/blob/main/torchrec/distributed/embeddingbag.py">distributed/embeddingbag.py</a> 和 <a href="https://github.com/meta-pytorch/torchrec/blob/main/torchrec/distributed/sharding/rw_sharding.py">row-wise sharding</a>：规划后生成分片模块，按策略组织输入分发、本地计算和输出分发；pooled 与 sequence 路径不同，不能假设所有输出都用同一个 all-to-all。</p><p>第三步读 <a href="https://github.com/meta-pytorch/torchrec/blob/main/torchrec/distributed/embedding_lookup.py">embedding_lookup.py</a>：GroupedPooledEmbeddingsLookup 接受分组配置，构造对应 lookup 模块；<a href="https://github.com/meta-pytorch/torchrec/blob/main/torchrec/modules/fused_embedding_modules.py">fused embedding 模块</a>连接 FBGEMM 的 table-batched 实现。分组与 kernel 兼容性受配置和版本约束；多表 batched 不代表共享表。</p>
+      <h3>优化机会与边界</h3><ul><li><b>Pooling：</b>语义允许时在合适位置聚合可减少输出量；sequence 模型需要逐事件向量时不能随便 pooling。</li><li><b>去重：</b>同表同 ID 重复访问可考虑 dedup + inverse mapping；必须保留重复、权重、顺序和梯度语义，收益要扣除 unique / 重排成本；是否启用和适用路径看版本。</li><li><b>分组 kernel：</b>兼容表可 table-batch / fuse，减少碎片化开销；不保证所有表合成一个 kernel，也不自动减少跨卡字节。</li><li><b>布局与拓扑：</b>按表大小和访问热度选策略，尽量考虑节点内/外链路；planner 是估算，热点与长尾需真实数据校准。</li><li><b>流水线、缓存、量化：</b>可重叠数据传输与计算，或降低访问成本；缓存一致性、量化精度和 P99 都需验证。</li></ul>
+      <p><b>对你们可能的改进假设：</b>优先测每表 unique 比率、每 rank 的 ID 数与远程比例、输出字节、通信等待、HBM 利用率、序列长度分布。再对比同表 dedup、跨候选复用、grouping 和 topology-aware plan。没有你们的 profile，不能断言 TorchRec 某处就是缺陷或哪项一定更快。</p>
+      <div class="quiz"><h3>挑战：融合与去重</h3><p>App 和 Pixel 是独立表，且 App ID 重复很多。哪项正确？</p><div class="options"><label class="option"><input type="radio" name="q16" value="a">多表 batched lookup 必然共享权重并自动去重</label><label class="option"><input type="radio" name="q16" value="b">可在兼容时批量执行独立表 lookup；同表去重是另一个需验证的优化</label><label class="option"><input type="radio" name="q16" value="c">同数字的 App ID 和 Pixel ID 必然是同一实体</label></div><button onclick="checkAdvanced('q16','b',this,'共享参数、表批量执行和按 namespace 去重是独立选择。')">检查答案</button><div class="feedback" aria-live="polite"></div></div>
+    </section>
+    <section id="gem-sequences">
+      <h2>深入四：从 TorchRec 延伸到 GEM 与长序列</h2>
+      <p>这里区分公开事实和对我们项目的推论；用户提到的另一个“sum”名称尚未确认，不把它当成已识别的模型。</p>
+      <h3>Meta 公开披露了什么？</h3><p><a href="https://engineering.fb.com/2026/08/03/ml-applications/training-gem-at-llm-scale-meta-ads-recommendation-foundation-model/">GEM 训练技术文章</a>描述了极大的 sparse embedding 与 dense 参数共存、变长用户行为序列、针对 jagged 数据的 attention kernel、低精度训练，以及结合硬件拓扑的多维并行。它描述了 dense 的二维 FSDP + expert parallel、sparse 的二维模型并行；这不等于公开文章证明每一细节都能直接由开源 TorchRec 复现。</p><p><a href="https://engineering.fb.com/2026/10/13/ml-applications/generative-ads-model-gem-scaling-frontier-ads-ai/">GEM 架构文章</a>讨论了序列与非序列交互、block attention 和异构事件的序列统一；<a href="https://engineering.fb.com/2026/08/05/ml-applications/from-user-sequences-to-scaling-laws-a-multi-stage-architecture-for-metas-ads-ranking/">多阶段用户序列模型</a>描述离线用户建模与在线排序的拆分。论文或博客中的效果数字属于 Meta 的具体 workload，不能直接套用。</p>
+      <h3>读 GEM：把系统拆成四层</h3><div class="diagram"><div class="row"><div class="box">事件和特征<small>变长用户历史 + 非序列特征</small></div><div class="arrow">→</div><div class="box blue">Sparse embedding<small>查表、路由、分片</small></div><div class="arrow">→</div><div class="box green">Sequence / dense 模型<small>attention、cross、experts</small></div><div class="arrow">→</div><div class="box orange">训练与 serving<small>并行、缓存、质量、延迟</small></div></div></div>
+      <table><thead><tr><th>公开资料中的问题</th><th>Meta 披露的做法</th><th>与我们问题的关系</th></tr></thead><tbody><tr><td>序列长度不一，padding 浪费</td><td>Jagged Sequence Flash Attention 处理变长输入；文章报告其 workload 中 padding 浪费可达 50%</td><td>先测真实长度分布和 padding 浪费；KJT 表达变长 sparse 数据，不自动等于 attention kernel 优化</td></tr><tr><td>长序列 attention 计算</td><td>BlockAttention 使用受限窗口，文中描述固定窗口下随长度线性扩展</td><td>窗口限制改变可见上下文；对照全注意力或质量基线验证，不能假定零损失</td></tr><tr><td>多种不对称交互与小算子</td><td>GDPA 将一类 attention-like 计算统一到专门 kernel</td><td>先 profile 实际 shape 与算子碎片；不要假定普通 FlashAttention 覆盖全部模式</td></tr><tr><td>通信和计算争用</td><td>拓扑感知的 dense 2D FSDP + expert parallel、sparse 2D model parallel，以及 SM-free collectives</td><td>按实际机器内/跨机链路选进程组；公开描述不保证这些内部实现均可直接由开源版本复现</td></tr><tr><td>长序列 activation 与负载倾斜</td><td>文章描述 activation checkpointing / quantization 与按长度做负载均衡</td><td>同时测峰值内存、重算成本及最慢 rank；均匀样本数不等于均匀计算量</td></tr><tr><td>数值敏感</td><td>针对不同部分使用混合低精度并调整配方</td><td>按层、目标和数据验证收敛及指标；不能照搬 MXFP8 声称质量不变</td></tr></tbody></table>
+      <h3>与 TorchRec 的关系：不要把不同层的优化混为一谈</h3><p>TorchRec 的 KJT、embedding module、分片和通信抽象主要帮助组织 sparse 特征与 embedding lookup。变长 attention kernel、block attention、dense expert 并行与离线用户模型是更广泛的模型和系统设计。一个常见逻辑路径是：事件 ID 经 embedding lookup → 按原事件顺序恢复序列向量 → sequence 模型 → 与候选 / 非序列特征交互。KJT 不自动完成所有序列算子，也不保证 GEM 的内部优化能在开源栈中直接启用。</p>
+      <h3>为你们的大序列训练建立可执行对照</h3><table><thead><tr><th>阶段</th><th>固定与改变</th><th>记录和通过条件</th></tr></thead><tbody><tr><td>0 基线</td><td>固定数据切分、序列截断、精度、硬件、全局 batch；保存当前 DDP / embedding 实现</td><td>记录业务离线质量、samples/s、有效 events/s、峰值显存、step P50/P95、各 rank 的等待；先检查可重复性</td></tr><tr><td>1 序列形态</td><td>对照固定 padding、按长度分桶、可用的 jagged 路径，保持语义和样本一致</td><td>长度分位数、padding 比率、长尾 rank、数据加载占比；验证事件顺序、mask、空序列正确</td></tr><tr><td>2 embedding</td><td>先测各表的访问频次、重复率与远程比例，再分别试 dedup / 重用、兼容表的 batched lookup、复制与分片</td><td>输入路由、输出及 backward 字节、HBM / 网络、额外重排；检查前向与梯度一致及优化器更新</td></tr><tr><td>3 dense / activation</td><td>在定位瓶颈后试 checkpointing、FSDP、合适的 TP / PP 或序列并行；一次改变一个主要因素</td><td>参数与 activation 峰值、all-gather / reduce-scatter 暴露时间、重算、收敛与 time-to-quality</td></tr><tr><td>4 架构与 serving</td><td>比较不同序列窗口或可用的分块注意力；单独评估离线用户表示与在线排序</td><td>长程行为质量、数据泄漏、特征新鲜度、模型版本、端到端 P50/P99 与成本</td></tr></tbody></table>
+      <p><b>决策门槛：</b>先定义允许的质量下降、目标吞吐和预算；每次改动同时报告质量与端到端成本。以上是建议的实验设计，不是对你们 G4 当前瓶颈的判断。</p>
+      <h3>术语速查</h3><p><b>Jagged：</b>每个样本的序列长度可不同。<b>MFU：</b>模型计算量相对硬件理论计算能力的利用指标，口径需注明。<b>Activation checkpointing：</b>不保存部分中间激活，反向时重算，用计算换显存。<b>Topology-aware：</b>考虑 GPU、节点和网络层级安排并行与通信。<b>Expert parallel：</b>将不同 expert 分到不同设备，并路由对应工作。</p>
+      <div class="quiz"><h3>挑战：长序列与 pooling</h3><p>某序列模型依赖每个事件的顺序与位置。为减少 embedding 通信，直接把整个用户历史先做 sum pooling 是否等价？</p><div class="options"><label class="option"><input type="radio" name="q17" value="a">等价，只有数据传输方式变化</label><label class="option"><input type="radio" name="q17" value="b">一般不等价，会丢失逐事件及顺序信息；需要模型设计和质量验证</label><label class="option"><input type="radio" name="q17" value="c">只要换成 row-wise Adagrad 就等价</label></div><button onclick="checkAdvanced('q17','b',this,'提前池化改变输入语义，不能作为透明通信优化。')">检查答案</button><div class="feedback" aria-live="polite"></div></div>
+    </section>
+    <section id="train-serving">
+      <h2>4. 它只对 training 有用吗？</h2>
+      <h3>训练：这是 TorchRec 的主战场</h3><p>它能突破单卡 HBM 的表容量限制，并把 sparse 通信、lookup 和分片规划做成标准能力。重要收益通常是：可训练更大的表、更少的副本浪费、更可维护的分布式 embedding 代码。</p>
+      <h3>推理：有价值，但不是“天然低 P99”</h3><p>推理同样能从更大表、量化、统一的模型表达中获益；但单请求 P99 取决于网络 hop、缓存命中、batching、在线部署拓扑和 serving runtime。若在线路径每次都要远程查多个 shard，反而可能变慢。因此推理必须以真实请求分布做压测。</p>
+      <div class="quiz" data-answer="b"><h3>小测 4</h3><p>对线上 inference，以下哪种说法最准确？</p><div class="options"><label class="option"><input type="radio" name="q4" value="a">使用 TorchRec 必然降低单请求 P99</label><label class="option"><input type="radio" name="q4" value="b">它可支持更大的 embedding 与部署优化，但 P99 仍需用实际拓扑和流量验证</label><label class="option"><input type="radio" name="q4" value="c">TorchRec 完全不能用于 inference</label></div><button onclick="check('q4','b',this)">检查答案</button><div class="feedback"></div></div>
+    </section>
+
+    <section id="decision">
+      <h2>5. 最终怎么选？</h2>
+      <div class="decision"><div class="choose"><h3>更该试 TorchRec</h3><ul><li>embedding + optimizer state 快超过单卡 HBM</li><li>多机多卡，sparse 通信已是问题</li><li>多表、变长特征、热点/长尾明显</li><li>不愿长期自建 distributed embedding runtime</li></ul></div><div class="wait"><h3>可先保留纯 DDP</h3><ul><li>表小，完整副本稳定放得下</li><li>瓶颈主要在 dense tower</li><li>当前规模无法摊销集成和运维成本</li><li>在线 serving 已强绑定另一套 embedding 系统</li></ul></div></div>
+      <div class="takeaway"><b>建议的决策实验：</b>固定模型、数据、batch 和硬件，对比 DDP baseline 与 TorchRec hybrid；同时记录 HBM、samples/s、通信占比、收敛到目标指标的 wall-clock、checkpoint/recovery 和线上 P50/P99。不要只比某个 kernel 的峰值。</div>
+      <div class="quiz" data-answer="c"><h3>最终小测</h3><p>最应该用来结束团队 debate 的指标是什么？</p><div class="options"><label class="option"><input type="radio" name="q5" value="a">谁的理论 FLOPs 峰值更高</label><label class="option"><input type="radio" name="q5" value="b">谁写的代码行数更少</label><label class="option"><input type="radio" name="q5" value="c">在同等预算下，到目标业务质量的端到端 time-to-quality 与系统成本</label></div><button onclick="check('q5','c',this)">检查答案</button><div class="feedback"></div></div>
+    </section>
+  </main>
+  <footer>基于 TorchRec 官方仓库与 PyTorch 教程整理；用于团队概念讨论，不替代针对真实模型与硬件的 profiling。</footer>
+  <script>
+    function checkAdvanced(name, answer, button, explanation) {
+      const selected = document.querySelector('input[name="' + name + '"]:checked');
+      const box = button.parentElement.querySelector('.feedback');
+      if (!selected) { box.className = 'feedback bad'; box.textContent = '先选一个答案再检查。'; return; }
+      box.className = selected.value === answer ? 'feedback good' : 'feedback bad';
+      box.textContent = (selected.value === answer ? '答对了。' : '再看一下。') + explanation;
+    }
+    function check(name, answer, button) {
+      const selected = document.querySelector('input[name="' + name + '"]:checked');
+      const box = button.parentElement.querySelector('.feedback');
+      if (!selected) { box.className = 'feedback bad'; box.textContent = '先选一个答案再检查。'; return; }
+      if (selected.value === answer) { box.className = 'feedback good'; box.textContent = '答对了。关键是区分 dense 数据并行与 sparse embedding 分片。'; }
+      else { box.className = 'feedback bad'; box.textContent = '再想一下：重点是“整表复制”与“按访问量路由”之间的取舍。'; }
+    }
+  </script>
+</body>
+</html>
