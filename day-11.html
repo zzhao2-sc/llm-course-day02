@@ -12,6 +12,23 @@
 <h3>Why the estimate is noisy</h3>
 <p>One sample gives an <strong>unbiased</strong> estimate of the true gradient: averaged over many samples it equals the gradient of the expected reward. But a single estimate can be far from that average. Its <strong>variance</strong>, how much single estimates spread around the average, decides how many samples training needs.</p>
 <p>Use a tiny policy with two replies, A and B, each with probability 0.5. Let θ be A's <strong>logit</strong> (the score before the softmax) and keep B's logit fixed. For a softmax, ∇<sub>θ</sub>log π(A) = 1 − π(A) = 0.5 and ∇<sub>θ</sub>log π(B) = −π(A) = −0.5.</p>
+<details><summary>更详细的数学推导</summary>
+<p>softmax 把 logit 变成概率。设 A 的 logit 是 θ，B 的 logit 是 b，并且 b 是常数：</p>
+<p>π(A) = e<sup>θ</sup> / (e<sup>θ</sup> + e<sup>b</sup>)，π(B) = e<sup>b</sup> / (e<sup>θ</sup> + e<sup>b</sup>)。</p>
+<p>先看 A。取对数：</p>
+<p>log π(A) = θ − log(e<sup>θ</sup> + e<sup>b</sup>)。</p>
+<p>对 θ 求导。第一项 θ 的导数是 1。第二项用链式法则：</p>
+<p>d/dθ log(e<sup>θ</sup> + e<sup>b</sup>) = e<sup>θ</sup> / (e<sup>θ</sup> + e<sup>b</sup>) = π(A)。</p>
+<p>所以 ∇<sub>θ</sub> log π(A) = 1 − π(A)。</p>
+<p>再看 B。取对数：</p>
+<p>log π(B) = b − log(e<sup>θ</sup> + e<sup>b</sup>)。</p>
+<p>b 是常数，导数是 0。剩下那一项和上面一样，所以 ∇<sub>θ</sub> log π(B) = −π(A)。</p>
+<p>代入 π(A) = 0.5，就得到上面的 0.5 和 −0.5。</p>
+<p>这两个数的意思是：把 A 的 logit 稍微加大一点，A 被选中的对数概率大约按 0.5 的速度上升，B 的对数概率大约按 0.5 的速度下降。后面算策略梯度时，奖励会乘在这个导数上，所以这两个符号决定了这次更新是在推高 A 还是推高 B。</p>
+<p>如果不止两个回复，对第 k 个 logit 求导的一般公式是：</p>
+<p>∂/∂z<sub>k</sub> log π(i) = 1[i = k] − π(k)。</p>
+<p>这里只有 A、B 两个，并且只对 A 的 logit 求导，所以 i = A 时是 1 − π(A)，i = B 时是 0 − π(A)。</p>
+</details>
 <p>Suppose A earns reward 10 and B earns 11. Without a baseline the estimate is 10 × 0.5 = +5.0 when A is sampled and 11 × (−0.5) = −5.5 when B is sampled. The average is −0.25: correct, B is slightly better, so A's logit should go down a little. But each single sample says “up by 5” or “down by 5.5”.</p>
 <h3>The baseline</h3>
 <p>A <strong>baseline</strong> b(s) is subtracted from the return before the step: use (G − b(s)) · ∇log π(a|s). The difference G − b is the <strong>advantage</strong>: how much better than usual this action did. With b = 10.5, A gives (−0.5) × 0.5 = −0.25 and B gives (+0.5) × (−0.5) = −0.25. Same average, no spread. See Figure 2.</p>
