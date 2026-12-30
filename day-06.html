@@ -126,4 +126,228 @@ def peak_per_gpu_gb(static_bytes, act_bytes, buffer_bytes, n_gpus=1, shard_stati
 <label for="b">Notes (stored in this browser only)</label>
 <textarea id="b"></textarea></section>
 
+<section id="inference-memory"><h2>Optional supplement · The inference memory ledger</h2>
+<p>Now the 1-billion-parameter refund model is trained, and the team wants to serve it to users. <strong>Inference</strong> (推理) runs only the forward pass to generate answers, usually with gradient tracking turned off (<code>torch.inference_mode()</code> or <code>torch.no_grad()</code> in PyTorch). The ledger changes: gradients and optimizer state disappear, and a new item appears, the KV cache.</p>
+
+<h3>What occupies VRAM during inference</h3>
+<pre>Inference memory ≈ weights + KV cache + activations and temporary buffers + framework overhead</pre>
+<ul>
+<li><strong>Weights</strong> are loaded once and shared by every request on the GPU. Weight memory = number of parameters × bytes per parameter. In BF16 that is 1 billion × 2 bytes = 2 GB, plus any quantization scales.</li>
+<li><strong>KV cache</strong> (键值缓存): in attention, every new token looks back at the <strong>keys</strong> (K) and <strong>values</strong> (V) of all earlier tokens. The model saves those keys and values in every layer so it does not recompute them for each new token. Each active request has its own cache, which grows as the request gets longer (unless the serving engine shares a common prefix between requests).</li>
+<li><strong>Activations and temporary buffers</strong>: each layer produces intermediate results and matrix-multiplication kernels need scratch workspace. Unlike training, inference does not keep every layer's activations for a backward pass, so most can be reused or freed as soon as the next operation is done. Activations are usually much smaller than in training, but they peak while processing a long prompt or a large batch. Computing attention without a fused kernel such as FlashAttention can also create large temporary attention matrices.</li>
+<li><strong>Framework overhead and fragmentation</strong>: the CUDA context, the serving engine, recorded CUDA graphs (reusable recordings of a sequence of GPU operations, used to cut launch overhead) and memory left unusable by fragmentation all take space.</li>
+</ul>
+
+<h3>Calculate the KV cache</h3>
+<pre>KV cache bytes = 2 × layers × kv_heads × head_dim × seq_len × batch × bytes per value</pre>
+<p>The <strong>2</strong> is for one key vector and one value vector. <strong>Layers</strong> is the number of transformer layers. An attention layer splits its work into <strong>heads</strong>; <strong>kv_heads</strong> is how many separate key/value sets each layer keeps, and <strong>head_dim</strong> is the length of each head's vector. <strong>seq_len</strong> is prompt tokens plus generated tokens. <strong>Batch</strong> is the number of concurrent requests. If requests have different lengths, add up their actual lengths.</p>
+<p>The model designer chooses how many KV heads to use:</p>
+<ul>
+<li><strong>Multi-head attention (MHA)</strong>: every query head has its own K and V head.</li>
+<li><strong>Grouped-query attention (GQA)</strong>: several query heads share one K and V head. Llama 3 8B has 32 query heads but only 8 KV heads, so its KV cache is 32 / 8 = 4 times smaller than with MHA.</li>
+<li><strong>Multi-query attention (MQA)</strong>: all query heads share a single KV head, the smallest cache of the three, sometimes at a larger cost in quality.</li>
+</ul>
+<p>This is fixed when the model is built. Someone deploying the model cannot usually change 8 KV heads to 1 without retraining or converting the model.</p>
+
+<h3>Let the serving engine manage the KV cache</h3>
+<p><strong>vLLM</strong> is a serving engine: it loads the model, receives requests, batches them and runs the forward passes on the GPU. The model architecture decides how large the KV cache per token is; vLLM decides how that memory is allocated. Its <strong>PagedAttention</strong> divides the KV cache into small fixed-size blocks and gives a request new blocks only as it needs them. Without paging, a serving system may reserve one contiguous region for each request's maximum possible length, wasting most of it. With paging, only the unused part of the last block is wasted, and requests that share a prefix can share blocks.</p>
+<p>vLLM reserves a large fraction of GPU memory at startup, set by <code>gpu_memory_utilization</code>, and uses what remains after weights and other needs as the KV cache pool. So a tool such as <code>nvidia-smi</code> can show most of the GPU as occupied even when few requests are active. Paging reduces waste; it does not reduce the number of bytes each token needs.</p>
+
+<h3>Compare with the training ledger</h3>
+<div style="overflow-x:auto;-webkit-overflow-scrolling:touch"><table>
+<thead><tr><th>Item</th><th>Mixed-precision Adam training</th><th>BF16 inference</th></tr></thead>
+<tbody>
+<tr><td>Weights</td><td>BF16 weights plus FP32 master weights</td><td>BF16 weights, or a smaller quantized format</td></tr>
+<tr><td>Gradients</td><td>Yes, one per trainable parameter</td><td>No</td></tr>
+<tr><td>Optimizer state</td><td>Yes, two FP32 Adam moments</td><td>No</td></tr>
+<tr><td>Activations</td><td>Saved across layers for the backward pass</td><td>Mostly short-lived</td></tr>
+<tr><td>KV cache</td><td>Usually not needed in a training forward pass</td><td>Grows with context length and concurrent requests</td></tr>
+<tr><td>Model state per parameter</td><td>About 16 bytes in this lesson; roughly 16–20 bytes depending on the copies kept, plus activations</td><td>About 2 bytes, plus the KV cache</td></tr>
+<tr><td>1-billion-parameter refund model</td><td>About 16 GB static; 24 GB in the peak example above</td><td>About 2 GB of weights plus KV cache and overhead</td></tr>
+</tbody></table></div>
+<p>For example, a training setup with BF16 weights (2), FP32 gradients (4), FP32 master weights (4) and two FP32 Adam moments (8) uses 18 bytes per parameter. The same 70B model that needs 140 GB for BF16 inference weights would need about 70 × 16 = 1,120 GB just for static state in full fine-tuning, before activations. Parameter-efficient methods such as LoRA train only small added parameters and need much less.</p>
+</section>
+
+<section id="inference-example"><h2>Worked example · An 8B model and a 70B model</h2>
+<p>Use two Llama-3.1-class models. Both use GQA with 8 KV heads and head_dim 128. The 8B model has 32 query heads and 32 layers; the 70B model has 64 query heads and 80 layers. Round the parameter counts to exactly 8 billion and 70 billion. As before, 1 GB = 10<sup>9</sup> bytes. Here 8K means 8,192 tokens and 32K means 32,768 tokens. (The original Llama 3 supports only 8,192 tokens; Llama 3.1, with the same shapes, supports 128K.)</p>
+<h3>Weights at different precisions</h3>
+<div style="overflow-x:auto;-webkit-overflow-scrolling:touch"><table>
+<thead><tr><th>Weight format</th><th>Bytes per parameter</th><th>8B weights</th><th>70B weights</th></tr></thead>
+<tbody>
+<tr><td>FP32</td><td>4</td><td>8 × 4 = <strong>32 GB</strong></td><td>70 × 4 = <strong>280 GB</strong></td></tr>
+<tr><td>FP16 / BF16</td><td>2</td><td>8 × 2 = <strong>16 GB</strong></td><td>70 × 2 = <strong>140 GB</strong></td></tr>
+<tr><td>FP8 / INT8</td><td>1</td><td>8 × 1 = <strong>8 GB</strong></td><td>70 × 1 = <strong>70 GB</strong></td></tr>
+<tr><td>FP4 / INT4</td><td>0.5</td><td>8 × 0.5 = <strong>4 GB</strong></td><td>70 × 0.5 = <strong>35 GB</strong></td></tr>
+</tbody></table></div>
+<p>These are ideal sizes. Real checkpoints are a little larger because of quantization scales and because some layers, such as embeddings or the output layer, often stay in 16 bits. For 70B in NVFP4, with 4.5 bits per value (explained below): 70 × 10<sup>9</sup> × 4.5 / 8 = 39.4 GB instead of 35 GB.</p>
+
+<h3>KV cache per token and per workload</h3>
+<pre>8B, BF16:  2 × 32 layers × 8 KV heads × 128 × 2 bytes = 131,072 bytes per token = 128 KiB
+70B, BF16: 2 × 80 layers × 8 KV heads × 128 × 2 bytes = 327,680 bytes per token = 320 KiB</pre>
+<p>1 KiB = 1,024 bytes. The 70B cache per token is 80 / 32 = 2.5 times the 8B cache, because only the layer count differs in this formula. If the 8B model used MHA with 32 KV heads, each token would need 131,072 × 4 = 524,288 bytes; with MQA and 1 KV head it would need 131,072 / 8 = 16,384 bytes.</p>
+<div style="overflow-x:auto;-webkit-overflow-scrolling:touch"><table>
+<thead><tr><th>Context and batch</th><th>8B: 131,072 bytes × tokens × batch</th><th>70B: 327,680 bytes × tokens × batch</th></tr></thead>
+<tbody>
+<tr><td>8K, batch 1</td><td>131,072 × 8,192 × 1 = 1.074 GB</td><td>327,680 × 8,192 × 1 = 2.684 GB</td></tr>
+<tr><td>8K, batch 8</td><td>1.074 GB × 8 = <strong>8.590 GB</strong></td><td>2.684 GB × 8 = <strong>21.475 GB</strong></td></tr>
+<tr><td>32K, batch 1</td><td>131,072 × 32,768 × 1 = 4.295 GB</td><td>327,680 × 32,768 × 1 = 10.737 GB</td></tr>
+<tr><td>32K, batch 8</td><td>4.295 GB × 8 = <strong>34.360 GB</strong></td><td>10.737 GB × 8 = <strong>85.899 GB</strong></td></tr>
+</tbody></table></div>
+<p>At 8 requests of 32K tokens, the 8B model's KV cache (34.36 GB) is more than twice the size of its BF16 weights (16 GB). Storing that same KV cache in FP8 halves it to about 17.18 GB.</p>
+
+<h3>Put the ledger together</h3>
+<p>Suppose temporary activations, temporary buffers and framework overhead together take an assumed 3 GB. This 3 GB is a teaching assumption; measure it on the real system.</p>
+<ul>
+<li><strong>8B, BF16, 8K, batch 1, on an L4 (24 GB):</strong> 16 + 1.07 + 3 = 20.07 GB. It leaves about 3.9 GB, so it may fit, but with little room.</li>
+<li><strong>8B, BF16, 8K, batch 8, on an L4:</strong> 16 + 8.59 + 3 = 27.59 GB. It does not fit. With FP8 weights: 8 + 8.59 + 3 = 19.59 GB, which leaves about 4.4 GB.</li>
+<li><strong>70B, BF16, on H100 80 GB:</strong> 140 GB of weights alone. Use at least two H100s; with 8 requests at 8K, the total is 140 + 21.47 + 3 = 164.47 GB, already about 82.2 GB per GPU if split evenly, so two cards are not enough. Four H100s give about 41.1 GB per GPU before accounting for any duplicated overhead.</li>
+<li><strong>70B, BF16, one request at 8K, on H200 (141 GB):</strong> the 140 GB of weights nearly fill the card. Adding 2.68 GB of KV cache and 3 GB of overhead gives 145.68 GB, so it still does not fit. FP8 weights do fit: 70 + 2.68 + 3 = 75.68 GB.</li>
+<li><strong>70B, 4-bit, on one A100 80 GB:</strong> 35 GB of ideal weights, plus KV cache. With 8 requests at 8K: 35 + 21.47 + 3 = 59.47 GB, leaving about 20.5 GB for quantization scales and extra headroom.</li>
+</ul>
+<div class="callout"><p><strong>Leave headroom.</strong> As in the training ledger, a plan that uses all of the card fails in practice. Also check decimal GB against GiB: 16 GB = 16 × 10<sup>9</sup> / 2<sup>30</sup> ≈ 14.9 GiB, and the GPU's usable memory can differ slightly from its advertised capacity.</p></div>
+</section>
+
+<section id="inference-precision"><h2>Precision formats · FP32 down to FP4</h2>
+<p><strong>Quantization</strong> (量化) stores numbers with fewer bits. A floating-point number has a sign bit, an <strong>exponent</strong> that sets its range, and a <strong>mantissa</strong> (the fraction) that sets how finely it distinguishes nearby values. E4M3 means 4 exponent bits and 3 mantissa bits.</p>
+<div style="overflow-x:auto;-webkit-overflow-scrolling:touch"><table>
+<thead><tr><th>Format</th><th>Bits per value</th><th>What the bits do</th><th>Where it runs</th></tr></thead>
+<tbody>
+<tr><td><strong>FP32</strong></td><td>32</td><td>1 sign, 8 exponent, 23 mantissa. Wide range and high precision.</td><td>Every GPU here. Used for training master weights and optimizer state; rarely for serving large models.</td></tr>
+<tr><td><strong>FP16</strong></td><td>16</td><td>1 sign, 5 exponent, 10 mantissa. More fine detail than BF16, but narrower range (largest value 65,504).</td><td>Every GPU here, including T4.</td></tr>
+<tr><td><strong>BF16</strong></td><td>16</td><td>1 sign, 8 exponent, 7 mantissa. Same range as FP32, less fine detail than FP16. The usual baseline for quality.</td><td>Ampere and newer: A10, A100, L4, H100, H200, B200. Not native on T4.</td></tr>
+<tr><td><strong>FP8 E4M3</strong></td><td>8</td><td>1 sign, 4 exponent, 3 mantissa; largest value 448. More precision, usually for weights and forward activations.</td><td>Native on Hopper (H100, H200), Ada (L4) and Blackwell (B200).</td></tr>
+<tr><td><strong>FP8 E5M2</strong></td><td>8</td><td>1 sign, 5 exponent, 2 mantissa; largest value 57,344. Wider range, often used for gradients.</td><td>Same GPUs as E4M3. Hopper's Transformer Engine manages FP8 scaling in training and inference.</td></tr>
+<tr><td><strong>INT8</strong></td><td>8</td><td>Integers spaced evenly apart. A scale factor converts each integer back to a real value.</td><td>Every GPU here, including T4.</td></tr>
+<tr><td><strong>INT4</strong></td><td>4</td><td>Only 16 possible values; two values packed into one byte. Usually a separate scale for each small group of weights.</td><td>T4, A10 and A100 have INT4 Tensor Core support. Many serving kernels instead store INT4 and dequantize during the calculation.</td></tr>
+<tr><td><strong>FP4 E2M1</strong></td><td>4, plus scales</td><td>1 sign, 2 exponent, 1 mantissa. Only a handful of distinct magnitudes, so block scales are essential.</td><td>Native FP4 math on Blackwell data center GPUs such as B200.</td></tr>
+</tbody></table></div>
+
+<h3>FP4 on Blackwell: NVFP4 and MXFP4</h3>
+<p>Both formats use E2M1 values and attach scales to small blocks:</p>
+<ul>
+<li><strong>MXFP4</strong>, an Open Compute Project microscaling format, shares one 8-bit power-of-two scale across every 32 values: 4 + 8 / 32 = <strong>4.25 bits</strong> per value.</li>
+<li><strong>NVFP4</strong> shares one 8-bit FP8 E4M3 scale across every 16 values, plus a second FP32 scale for the whole tensor: 4 + 8 / 16 = <strong>4.5 bits</strong> per value, plus a negligible amount for the tensor scale. The smaller blocks and finer scales usually preserve more accuracy than MXFP4.</li>
+</ul>
+
+<h3>Weight-only versus weight and activation quantization</h3>
+<ul>
+<li><strong>Weight-only</strong>, written <strong>W4A16</strong> or <strong>W8A16</strong>: weights are stored in 4 or 8 bits, while activations stay in 16 bits. GPTQ and AWQ are common methods for producing such checkpoints. The kernel converts weights back to higher precision while computing. This saves memory and reduces the bytes read during generation, including on GPUs without native FP8 or FP4 math, but the matrix multiplication itself still runs in 16 bits.</li>
+<li><strong>Weights and activations</strong>, written <strong>W8A8</strong> or <strong>W4A4</strong>: both inputs to the matrix multiplication use low precision. On hardware with matching Tensor Cores, this speeds up the arithmetic too, which helps most when processing long prompts or large batches. Activations are harder to quantize because a few channels can have unusually large values (<strong>outliers</strong>).</li>
+</ul>
+
+<h3>Quantize the KV cache separately</h3>
+<p>Quantizing the weights does not shrink the KV cache. The KV cache has its own setting, for example an FP8 KV cache in vLLM, which stores 1 byte per value instead of BF16's 2. This roughly doubles the number of tokens that fit in the same cache memory and halves the KV bytes read during generation. Use it when long contexts or many concurrent users make the KV cache the main cost.</p>
+
+<h3>Quality trade-offs</h3>
+<ul>
+<li>BF16 and FP16 are the usual reference. FP8 and well-calibrated INT8 often lose very little quality.</li>
+<li>4-bit weights save the most memory but carry more risk, especially for smaller models and for math, code, long-context or multilingual tasks. The loss depends on the model and the method.</li>
+<li>A low-precision format only speeds things up if the GPU and the serving kernel support it efficiently. Otherwise the conversion work can cancel the gain.</li>
+<li>Before switching, run the same evaluation set on the BF16 and quantized models, including the team's own refund traces, and measure memory, latency and throughput on the target GPU.</li>
+</ul>
+</section>
+
+<section id="inference-hardware"><h2>Hardware comparison · Choosing a GPU for inference and training</h2>
+<p><strong>VRAM</strong> decides whether a model and its requests fit. <strong>Memory bandwidth</strong> is how many bytes per second the GPU can read from or write to its memory; it largely decides how fast tokens are generated. <strong>Tensor Cores</strong> are units inside the GPU that do matrix multiplications quickly in specific formats. <strong>Native</strong> below means the GPU has hardware math for that format; an older GPU can sometimes still store a smaller format and convert it. <strong>NVLink</strong> connects GPUs to each other much faster than PCIe, which matters when one model is split across GPUs. NVLink figures are NVIDIA's bidirectional totals.</p>
+<p>Cloud names can hide the GPU name. AWS G4dn uses NVIDIA T4. NVIDIA L4 is used by Google Cloud G2 and AWS G6. AWS G5 uses NVIDIA A10G. Check the GPU model itself when comparing machines.</p>
+<div style="overflow-x:auto;-webkit-overflow-scrolling:touch"><table>
+<thead><tr><th>GPU</th><th>VRAM</th><th>Memory bandwidth</th><th>Native low-precision math</th><th>NVLink</th><th>Typical use</th></tr></thead>
+<tbody>
+<tr><td><strong>T4</strong><br>Turing</td><td>16 GB GDDR6</td><td>320 GB/s</td><td>FP16, INT8, INT4. No native BF16, FP8 or FP4</td><td>No; PCIe Gen3</td><td>Low-cost inference for small or quantized models; small experiments</td></tr>
+<tr><td><strong>L4</strong><br>Ada Lovelace</td><td>24 GB GDDR6</td><td>300 GB/s</td><td>FP16, BF16, FP8, INT8. No FP4</td><td>No; PCIe Gen4</td><td>Power-efficient inference (72 W) and video; LoRA/QLoRA for small models</td></tr>
+<tr><td><strong>A10 / A10G</strong><br>Ampere</td><td>24 GB GDDR6</td><td>600 GB/s</td><td>FP16, BF16, INT8; A10 also lists INT4. No FP8 or FP4</td><td>No; PCIe Gen4</td><td>Medium-size inference; small fine-tuning jobs. A10G is the AWS G5 variant</td></tr>
+<tr><td><strong>A100 40 GB</strong><br>Ampere</td><td>40 GB HBM2</td><td>1,555 GB/s</td><td>FP16, BF16, INT8. No FP8 or FP4</td><td>600 GB/s on SXM; optional bridge for 2 PCIe cards</td><td>BF16 training and inference</td></tr>
+<tr><td><strong>A100 80 GB</strong><br>Ampere</td><td>80 GB HBM2e</td><td>SXM: 2,039 GB/s<br>PCIe: 1,935 GB/s</td><td>FP16, BF16, INT8. No FP8 or FP4</td><td>600 GB/s on SXM; optional bridge for 2 PCIe cards</td><td>BF16 training and inference; larger batches than 40 GB</td></tr>
+<tr><td><strong>H100 80 GB SXM</strong><br>Hopper</td><td>80 GB HBM3</td><td>3.35 TB/s</td><td>FP16, BF16, FP8, INT8. No FP4</td><td>900 GB/s across the HGX server</td><td>High-throughput inference, especially FP8; large-scale training</td></tr>
+<tr><td><strong>H100 80 GB PCIe</strong><br>Hopper</td><td>80 GB HBM2e</td><td>2,000 GB/s</td><td>FP16, BF16, FP8, INT8. No FP4</td><td>Optional bridge, 2 cards: 600 GB/s per the product brief's table</td><td>Same capacity as SXM in a standard 350 W PCIe server, but slower</td></tr>
+<tr><td><strong>H200 SXM</strong><br>Hopper</td><td>141 GB HBM3e</td><td>4.8 TB/s</td><td>FP16, BF16, FP8, INT8. No FP4</td><td>900 GB/s</td><td>Similar compute to H100 SXM; better for long contexts, large KV caches and memory-bound decode</td></tr>
+<tr><td><strong>B200</strong><br>Blackwell</td><td>180 GB HBM3e</td><td>About 8 TB/s</td><td>FP16, BF16, FP8, FP4 (NVFP4, MXFP4)</td><td>1.8 TB/s</td><td>Largest models and highest throughput; FP4/FP8 inference and large-scale training</td></tr>
+</tbody></table></div>
+<p class="callout">B200 figures are derived from NVIDIA's DGX B200 specifications: 1,440 GB / 8 = 180 GB, 64 TB/s / 8 = 8 TB/s, and 14.4 TB/s aggregate NVLink / 8 = 1.8 TB/s per GPU. Some early Blackwell material described up to 192 GB; use the capacity the actual system reports. A10 and A10G have the same listed capacity and bandwidth, but A10 is 150 W and AWS's A10G datasheet lists 300 W.</p>
+
+<h3>Training notes for the same GPUs</h3>
+<ul>
+<li><strong>T4:</strong> train with FP16 and loss scaling if you train on it at all; it is mainly an inference card. Its FP16 range is narrow, which is why loss scaling is needed.</li>
+<li><strong>L4, A10 and A10G:</strong> useful for LoRA, QLoRA and small fine-tuning jobs. L4 supports FP8 math, but its bandwidth is about the same as T4's, so moving from T4 to L4 helps compute-heavy work more than single-user decode. L4 does add 8 GB of capacity and BF16.</li>
+<li><strong>A100:</strong> introduced TF32 for faster FP32-like matrix math and supports BF16 training. It remains a solid BF16 training and inference GPU. INT8 inference is available, but there is no native FP8.</li>
+<li><strong>H100 and H200:</strong> Hopper's Transformer Engine enables FP8 training and inference. H200 keeps essentially the same compute as H100 SXM and adds memory capacity and bandwidth, so decode and long-context serving gain more than compute-heavy training usually does.</li>
+<li><strong>B200:</strong> adds FP4 for inference and supports low-precision training with FP8 and, in newer software, FP4. FP4 training needs more care than BF16 to keep training stable.</li>
+</ul>
+<p>Training also sends gradients between GPUs on every step, so fast NVLink across many GPUs matters even more for distributed training. Full training usually keeps sensitive values such as master weights and optimizer state in higher precision, even when matrix multiplications use FP8.</p>
+
+<h3>Prefill is compute-bound; decode is memory-bandwidth-bound</h3>
+<p>Generating a reply has two phases:</p>
+<ul>
+<li><strong>Prefill</strong> reads the whole prompt at once. Thousands of prompt tokens are multiplied by the same weights together, so each weight read from memory is reused many times. The GPU's arithmetic units are usually the limit. Prefill mainly determines <strong>time to first token</strong> (TTFT).</li>
+<li><strong>Decode</strong> generates one token at a time, because each new token depends on the previous one. For a dense model at batch 1, every step reads nearly all the weights, plus the request's KV cache, to produce just one token. The arithmetic units spend much of their time waiting for memory. Decode determines the time between output tokens.</li>
+</ul>
+<pre>Decode tokens/s (batch 1) ≲ memory bandwidth / bytes read per generated token
+bytes read per token ≈ weight bytes + KV cache bytes of the current context</pre>
+<p>Worked example: the 8B model on one <strong>H100 SXM</strong>, with a short context so the KV cache is negligible.</p>
+<ul>
+<li>BF16: 3,350 GB/s ÷ 16 GB ≈ <strong>209 tokens/s</strong>.</li>
+<li>FP8: 3,350 GB/s ÷ 8 GB ≈ <strong>419 tokens/s</strong>.</li>
+<li>Ideal 4-bit: 3,350 GB/s ÷ 4 GB ≈ <strong>838 tokens/s</strong>, ignoring scales and extra dequantization work.</li>
+</ul>
+<p>The same BF16 model on an <strong>L4</strong>: 300 ÷ 16 ≈ <strong>19 tokens/s</strong>. In FP8 on the L4: 300 ÷ 8 ≈ <strong>38 tokens/s</strong>.</p>
+<p>Now include the KV cache. With 32,768 tokens of BF16 context, each step reads about 16 + 4.295 = 20.295 GB, so H100 SXM gives at most 3,350 ÷ 20.295 ≈ <strong>165 tokens/s</strong>.</p>
+<p>Compare prefill: a dense model needs roughly <strong>2 FLOPs per parameter per token</strong> for a forward pass. For 4,096 prompt tokens on the 8B model: 2 × 8 × 10<sup>9</sup> × 4,096 ≈ 65.5 trillion FLOPs. H100 SXM has about 989 TFLOPS of dense BF16 compute (half of NVIDIA's 1,979 TFLOPS figure with sparsity), so this takes at least 65.5 / 989 ≈ <strong>0.066 seconds</strong>, ignoring attention's extra work. Reading the 16 GB of weights once takes about 16 / 3,350 ≈ 0.0048 seconds. That is why prefill depends mainly on compute.</p>
+<p><strong>Batching</strong> makes decode more efficient. If 8 requests decode together, the weights are read once and reused for all 8, while each request still reads its own KV cache. With 8 requests at 8K on H100 SXM in BF16, one step reads about 16 + 8 × 1.074 = 24.59 GB. Total throughput is at most 8 × 3,350 / 24.59 ≈ <strong>1,090 tokens/s</strong>, but each individual request gets about 1,090 / 8 ≈ <strong>136 tokens/s</strong>. Larger batches raise total throughput and can increase latency for each user.</p>
+<div class="callout"><p>These are rough theoretical upper bounds, not benchmarks. Real systems reach less because of kernel overhead, communication, sampling and memory bandwidth below the peak. A <strong>mixture-of-experts</strong> model changes the calculation: all experts must be stored, but each token reads only the active experts.</p></div>
+</section>
+
+<section id="inference-choosing"><h2>How to choose · Inference practice</h2>
+<h3>How to pick</h3>
+<ol>
+<li><strong>Write the inference ledger first:</strong> weights at the chosen precision, KV cache at the expected context and concurrency, and overhead with headroom.</li>
+<li><strong>Prefer one GPU if everything fits.</strong> For small models and modest traffic, an L4 or A10/A10G is often enough. L4 adds FP8 and uses little power; A10/A10G has about twice L4's bandwidth.</li>
+<li><strong>If single-user decode is slow,</strong> choose more memory bandwidth or a smaller weight format. If prefill or large-batch throughput is slow, look at compute and native FP8 or FP4.</li>
+<li><strong>For large models, long contexts or many users,</strong> use A100 80 GB, H100, H200 or B200. When several GPUs share one model, prefer NVLink-connected SXM systems.</li>
+<li><strong>For full training,</strong> go back to the training ledger: plan for about 16–20 bytes per parameter plus activations, and for fast links between GPUs.</li>
+<li><strong>Measure before committing:</strong> compare cost per generated token, time to first token, decode speed and output quality on your own workload.</li>
+</ol>
+
+<h3>Inference practice questions</h3>
+<p>Choose independently first. Open the explanation after both have answered.</p>
+<fieldset><legend><strong>Inference Q1 — Does it fit?</strong> You serve the 8B model with FP8 weights (8 GB) on one L4 (24 GB). There are 4 concurrent requests, each with 8,192 tokens. The KV cache is BF16 at 131,072 bytes per token. Assume 3 GB for activations and overhead. What is the total, and does the estimate fit?</legend>
+<label><input type="radio" name="inf-q1"> A. 8 + 3 = 11 GB; fits</label>
+<label><input type="radio" name="inf-q1"> B. About 15.29 GB; fits with roughly 8.7 GB to spare</label>
+<label><input type="radio" name="inf-q1"> C. About 27.59 GB; does not fit</label>
+<details><summary>Check Inference Q1</summary>
+<p><strong>B.</strong> KV cache = 131,072 × 8,192 × 4 bytes ≈ 4.295 GB. FP8 weights do not change a BF16 KV cache. Total ≈ 8 + 4.295 + 3 = 15.295 GB. This is still only an estimate; measure the real peak.</p>
+</details>
+</fieldset>
+
+<fieldset><legend><strong>Inference Q2 — Predict the speedup.</strong> A single user chats with the BF16 8B model on an H100 SXM using short prompts. You switch to FP8 weights and keep everything else the same. Ignoring the KV cache, what is the best estimate of the change?</legend>
+<label><input type="radio" name="inf-q2"> A. The decode upper bound roughly doubles, from about 209 to about 419 tokens/s</label>
+<label><input type="radio" name="inf-q2"> B. The KV cache also becomes half as large</label>
+<label><input type="radio" name="inf-q2"> C. Nothing changes unless the model is spread across more GPUs</label>
+<details><summary>Check Inference Q2</summary>
+<p><strong>A.</strong> Decode at batch 1 mostly waits for weights to be read from memory. FP8 weights are 8 GB instead of 16 GB: 3,350 / 8 ≈ 419, versus 3,350 / 16 ≈ 209. The KV cache stays BF16 unless you quantize it separately.</p>
+</details>
+</fieldset>
+
+<h3>Inference discussion — Long documents or many users?</h3>
+<p>Two teams serve the same 70B model in FP8 (70 GB of weights). Team A sends a few very long documents and wants the first token quickly. Team B serves many concurrent chats and runs out of memory as the conversations grow. Learner A diagnoses Team A; Learner B diagnoses Team B. What would you change first for each team, and why?</p>
+<details><summary>Sample answer — open after discussing</summary>
+<p>Team A is mainly waiting for prefill, which is usually compute-bound. Use native FP8 or FP4 kernels on H100, H200 or B200, check whether the serving engine actually uses W8A8 or W4A4, and consider splitting the model across NVLink-connected GPUs. Team B is running out of memory because the KV cache grows with every token of every conversation: one 70B request at 32K needs about 10.74 GB of BF16 KV cache. Try an FP8 KV cache, check that the serving engine uses paged allocation and prefix caching, cap the maximum context or concurrency, or choose H200 or B200 for their larger memory. Measure each change separately. These are proposals until tested on the actual traffic.</p>
+</details>
+<p><strong>Sources:</strong> NVIDIA product pages and datasheets for
+<a href="https://www.nvidia.com/en-us/data-center/tesla-t4/">T4</a>,
+<a href="https://www.nvidia.com/en-us/data-center/l4/">L4</a>,
+<a href="https://www.nvidia.com/content/dam/en-zz/Solutions/Data-Center/a10/pdf/a10-datasheet.pdf">A10</a>,
+<a href="https://d1.awsstatic.com/product-marketing/ec2/NVIDIA_AWS_A10G_DataSheet_FINAL_02_17_2022.pdf">A10G</a>,
+<a href="https://www.nvidia.com/en-us/data-center/a100/">A100</a>,
+<a href="https://www.nvidia.com/en-us/data-center/h100/">H100</a>,
+<a href="https://www.nvidia.com/content/dam/en-zz/Solutions/gtcs22/data-center/h100/PB-11133-001_v01.pdf">H100 PCIe</a>,
+<a href="https://www.nvidia.com/en-us/data-center/h200/">H200</a> and
+<a href="https://www.nvidia.com/en-us/data-center/dgx-b200/">B200</a>;
+NVIDIA's article <a href="https://developer.nvidia.com/blog/introducing-nvfp4-for-efficient-and-accurate-low-precision-inference/">Introducing NVFP4</a>;
+and the <a href="https://docs.vllm.ai/en/latest/design/paged_attention.html">vLLM documentation</a>. Cloud mappings:
+<a href="https://aws.amazon.com/ec2/instance-types/g4/">AWS G4</a>,
+<a href="https://aws.amazon.com/ec2/instance-types/g6/">AWS G6</a>,
+<a href="https://aws.amazon.com/ec2/instance-types/g5/">AWS G5</a> and
+<a href="https://docs.cloud.google.com/compute/docs/gpus">Google Cloud GPUs</a>.</p>
+</section>
+
 <nav><a href="day-05.html">Day 5</a><a href="index.html">Course home</a><a href="day-07.html">Day 7</a></nav></main><script>const t=document.querySelector('#a'),k='course-d6';t.value=localStorage.getItem(k)||'';t.addEventListener('input',()=>localStorage.setItem(k,t.value));const n=document.querySelector('#b'),m='course-d6-notes';n.value=localStorage.getItem(m)||'';n.addEventListener('input',()=>localStorage.setItem(m,n.value));</script></body></html>
