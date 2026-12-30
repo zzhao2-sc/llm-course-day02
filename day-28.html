@@ -81,7 +81,7 @@ def leaked(examples, val_start):
 def relative_cost(tokens_a, sec_a, tokens_b, sec_b):
     # B's cost per token relative to A's, minus 1
     pass</pre>
-<p><a href="day27_history_practice.py" download>Download the Python starter and tests</a> · <a href="day27-history-practice.zip" download>Download ZIP</a>. Run <code>python3 day27_history_practice.py</code>. It intentionally begins with failing <code>NotImplementedError</code>s; implement the TODOs, then rerun.</p>
+<p><a href="day28_history_practice.py" download>Download the Python starter and tests</a> · <a href="day28-history-practice.zip" download>Download ZIP</a>. Run <code>python3 day28_history_practice.py</code>. It intentionally begins with failing <code>NotImplementedError</code>s; implement the TODOs, then rerun.</p>
 <p><strong>Independent transfer:</strong> Each person predicts a new case before running it. Learner A: B processes 2 million tokens in 230 seconds and A 1 million in 100; predict B's extra cost. Learner B: a training example with label time 50 and history times 10, 40 and 55; predict whether it leaks and why.</p>
 <details><summary>Expected behavior (no full code)</summary>
 <p>Learner A: +15%. Learner B: yes, the event at time 55 comes after its label. A training label at or after the validation start also counts as a leak. These checks catch bookkeeping leaks; they cannot find leaks hidden inside precomputed features.</p>

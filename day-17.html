@@ -85,7 +85,7 @@ def position_ids(lengths):
 def label_mask(lengths, prompt_lens):
     # mask[t] True when token t+1 is a response token of the same example
     pass</pre>
-<p><a href="day16_packing_practice.py" download>Download the Python starter and tests</a> · <a href="day16-packing-practice.zip" download>Download ZIP</a>. Run <code>python3 day16_packing_practice.py</code>. It intentionally begins with failing <code>NotImplementedError</code>s; implement the TODOs, then rerun.</p>
+<p><a href="day17_packing_practice.py" download>Download the Python starter and tests</a> · <a href="day17-packing-practice.zip" download>Download ZIP</a>. Run <code>python3 day17_packing_practice.py</code>. It intentionally begins with failing <code>NotImplementedError</code>s; implement the TODOs, then rerun.</p>
 <p><strong>Independent transfer:</strong> Each person predicts a new case before running it. Learner A: pack 300, 250, 200, 150 and 100 into 512-token blocks; predict the blocks and the efficiency. Learner B: a packed row with lengths 2 and 3 and prompt lengths 1 and 2; predict the label mask for all five positions.</p>
 <details><summary>Expected behavior (no full code)</summary>
 <p>Learner A: two blocks, [300, 200] and [250, 150, 100], about 97.7%. Learner B: [True, False, False, True, False]; position 1 would cross into B, position 2 targets a prompt token of B, and the last position has no next token. An example longer than the block raises <code>ValueError</code>. These checks cover bookkeeping; they do not prove the trained model is free of leakage.</p>

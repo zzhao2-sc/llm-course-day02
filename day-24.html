@@ -83,7 +83,7 @@ def max_requests(free_bytes, tokens_per_request, per_token_bytes):
 def paged_slots(lengths, block):
     # token slots allocated when each request uses whole blocks
     pass</pre>
-<p><a href="day23_kvcache_practice.py" download>Download the Python starter and tests</a> · <a href="day23-kvcache-practice.zip" download>Download ZIP</a>. Run <code>python3 day23_kvcache_practice.py</code>. It intentionally begins with failing <code>NotImplementedError</code>s; implement the TODOs, then rerun.</p>
+<p><a href="day24_kvcache_practice.py" download>Download the Python starter and tests</a> · <a href="day24-kvcache-practice.zip" download>Download ZIP</a>. Run <code>python3 day24_kvcache_practice.py</code>. It intentionally begins with failing <code>NotImplementedError</code>s; implement the TODOs, then rerun.</p>
 <p><strong>Independent transfer:</strong> Each person predicts a new case before running it. Learner A: the same model without GQA, 32 KV heads, one 4096-token request; predict the MiB. Learner B: requests of 4100, 16 and 1 tokens with blocks of 16; predict the slots allocated.</p>
 <details><summary>Expected behavior (no full code)</summary>
 <p>Learner A: 2048 MiB, four times as much. Learner B: 4112 + 16 + 16 = 4144 slots. A request of length 0 uses no blocks. These checks cover the arithmetic; they do not include the weights, the workspace or sharding.</p>

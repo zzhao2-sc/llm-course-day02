@@ -85,7 +85,7 @@ def zero_error_upper_bound(n, confidence=0.95):
 def routed_summary(share_high, systems, high_to, other_to):
     # expected accuracy and cost when routing by risk
     pass</pre>
-<p><a href="day14_review_practice.py" download>Download the Python starter and tests</a> · <a href="day14-review-practice.zip" download>Download ZIP</a>. Run <code>python3 day14_review_practice.py</code>. It intentionally begins with failing <code>NotImplementedError</code>s; implement the TODOs, then rerun.</p>
+<p><a href="day15_review_practice.py" download>Download the Python starter and tests</a> · <a href="day15-review-practice.zip" download>Download ZIP</a>. Run <code>python3 day15_review_practice.py</code>. It intentionally begins with failing <code>NotImplementedError</code>s; implement the TODOs, then rerun.</p>
 <p><strong>Independent transfer:</strong> Each person predicts a new case before running it. Learner A: a system makes 0 errors in 50 high-risk cases. Predict the 95% upper bound on its error rate. Learner B: use the challenge's numbers below, but with high-risk incidents at 20% of the total. Predict the routed accuracy and cost.</p>
 <details><summary>Expected behavior (no full code)</summary>
 <p>Learner A: 1 − 0.05<sup>1/50</sup> ≈ 5.8%, so more cases narrow the bound. Learner B: 0.2 × 0.90 + 0.8 × 0.97 = 95.6% at 0.2 × 2 + 0.8 × 1 = 1.2 times A's cost. An empty slice returns <code>None</code>; n below 1 raises <code>ValueError</code>. These numbers summarize an evaluation; they do not show how the system will do on next month's incidents.</p>

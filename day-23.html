@@ -81,7 +81,7 @@ def paired_diff_ci(a_only, b_only, n, z=1.96):
 def paired_bootstrap(a, b, reps, seed):
     # resample question indices; keep each question's pair together
     pass</pre>
-<p><a href="day22_eval_practice.py" download>Download the Python starter and tests</a> · <a href="day22-eval-practice.zip" download>Download ZIP</a>. Run <code>python3 day22_eval_practice.py</code>. It intentionally begins with failing <code>NotImplementedError</code>s; implement the TODOs, then rerun.</p>
+<p><a href="day23_eval_practice.py" download>Download the Python starter and tests</a> · <a href="day23-eval-practice.zip" download>Download ZIP</a>. Run <code>python3 day23_eval_practice.py</code>. It intentionally begins with failing <code>NotImplementedError</code>s; implement the TODOs, then rerun.</p>
 <p><strong>Independent transfer:</strong> Each person predicts a new case before running it. Learner A: 90 of 100 right; predict the 95% interval. Learner B: predict whether a paired bootstrap on the variant's data gives an interval close to [0.029, 0.171], and what happens if A and B are resampled separately instead.</p>
 <details><summary>Expected behavior (no full code)</summary>
 <p>Learner A: SE = 0.03, about [0.841, 0.959]. Learner B: yes, within about 0.02; resampling separately throws away the pairing and gives a much wider interval that crosses zero. These checks cover the arithmetic; they cannot tell you whether the questions represent live traffic.</p>

@@ -81,7 +81,7 @@ def split_jagged(values, offsets):
 def quad_cost(lengths, pad_to=None):
     # sum of S^2, or len(lengths) * pad_to^2 when padded
     pass</pre>
-<p><a href="day26_jagged_practice.py" download>Download the Python starter and tests</a> · <a href="day26-jagged-practice.zip" download>Download ZIP</a>. Run <code>python3 day26_jagged_practice.py</code>. It intentionally begins with failing <code>NotImplementedError</code>s; implement the TODOs, then rerun.</p>
+<p><a href="day27_jagged_practice.py" download>Download the Python starter and tests</a> · <a href="day27-jagged-practice.zip" download>Download ZIP</a>. Run <code>python3 day27_jagged_practice.py</code>. It intentionally begins with failing <code>NotImplementedError</code>s; implement the TODOs, then rerun.</p>
 <p><strong>Independent transfer:</strong> Each person predicts a new case before running it. Learner A: predict the offsets for lengths 2, 4 and 3. Learner B: predict the padded and separate costs for lengths 50, 50 and 400, padded to 400.</p>
 <details><summary>Expected behavior (no full code)</summary>
 <p>Learner A: [0, 2, 6, 9]. Learner B: 480,000 padded against 165,000 separate, about 2.9 times. Offsets that do not end at the number of values raise <code>ValueError</code>. These checks cover the bookkeeping; they do not prove the attention kernel respects the boundaries.</p>

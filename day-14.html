@@ -83,7 +83,7 @@ def attention_pairs(lengths, layout):
 def packed_mask(lengths, causal=True):
     # mask[i][j] True when query i may attend key j
     pass</pre>
-<p><a href="day13_seq_practice.py" download>Download the Python starter and tests</a> · <a href="day13-seq-practice.zip" download>Download ZIP</a>. Run <code>python3 day13_seq_practice.py</code>. It intentionally begins with failing <code>NotImplementedError</code>s; implement the TODOs, then rerun.</p>
+<p><a href="day14_seq_practice.py" download>Download the Python starter and tests</a> · <a href="day14-seq-practice.zip" download>Download ZIP</a>. Run <code>python3 day14_seq_practice.py</code>. It intentionally begins with failing <code>NotImplementedError</code>s; implement the TODOs, then rerun.</p>
 <p><strong>Independent transfer:</strong> Each person predicts a new case before running it. Learner A: histories of 50, 200 and 250 events. Predict the padding efficiency and both pair counts. Learner B: a packed row with lengths 2 and 1, causal. Predict the full 3 × 3 mask.</p>
 <details><summary>Expected behavior (no full code)</summary>
 <p>Learner A: 500 real tokens in 750 positions, efficiency 2/3; 187,500 padded pairs versus 105,000 packed pairs. Learner B: rows [True, False, False], [True, True, False], [False, False, True]. An empty list of lengths returns efficiency <code>None</code>. These are theoretical counts; they do not measure what a kernel does.</p>

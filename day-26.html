@@ -82,7 +82,7 @@ def kernel_floor(flops, nbytes, peak_flops, bandwidth):
 def overlap_report(measured, compute, comm):
     # bounds, exposed comm and hidden fraction, if compute did not slow down
     pass</pre>
-<p><a href="day25_roofline_practice.py" download>Download the Python starter and tests</a> · <a href="day25-roofline-practice.zip" download>Download ZIP</a>. Run <code>python3 day25_roofline_practice.py</code>. It intentionally begins with failing <code>NotImplementedError</code>s; implement the TODOs, then rerun.</p>
+<p><a href="day26_roofline_practice.py" download>Download the Python starter and tests</a> · <a href="day26-roofline-practice.zip" download>Download ZIP</a>. Run <code>python3 day26_roofline_practice.py</code>. It intentionally begins with failing <code>NotImplementedError</code>s; implement the TODOs, then rerun.</p>
 <p><strong>Independent transfer:</strong> Each person predicts a new case before running it. Learner A: a kernel with 4 × 10<sup>13</sup> FLOPs and 10<sup>11</sup> bytes on the same GPU; predict its floor and which limit sets it. Learner B: a measured step of 105 ms with 80 ms compute and 50 ms communication; predict the exposed time and hidden fraction, assuming compute did not slow down.</p>
 <details><summary>Expected behavior (no full code)</summary>
 <p>Learner A: intensity 400, right of the ridge: 0.4 s, compute-bound. Learner B: 25 ms exposed, half the communication hidden. A measured time outside [80, 130] raises <code>ValueError</code>. The report assumes compute kept its solo speed; only a trace can confirm that.</p>

@@ -1,4 +1,4 @@
-"""第 29 天：模拟工具练习。先设计，再实现；运行 python3 agent_practice.py。"""
+"""第 30 天：模拟工具练习。先设计，再实现；运行 python3 agent_practice.py。"""
 
 def query_with_retry(tool):
     """最多调用两次 tool；返回 (result, trace)。

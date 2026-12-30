@@ -82,7 +82,7 @@ def time_to_target(samples, batch, step_s, sample_factor=1.0):
 def pick_candidate(candidates, mem_limit):
     # fastest candidate within the memory limit, or None
     pass</pre>
-<p><a href="day28_design_practice.py" download>Download the Python starter and tests</a> · <a href="day28-design-practice.zip" download>Download ZIP</a>. Run <code>python3 day28_design_practice.py</code>. It intentionally begins with failing <code>NotImplementedError</code>s; implement the TODOs, then rerun.</p>
+<p><a href="day29_design_practice.py" download>Download the Python starter and tests</a> · <a href="day29-design-practice.zip" download>Download ZIP</a>. Run <code>python3 day29_design_practice.py</code>. It intentionally begins with failing <code>NotImplementedError</code>s; implement the TODOs, then rerun.</p>
 <p><strong>Independent transfer:</strong> Each person predicts a new case before running it. Learner A: for 1,000,000 samples, predict A's time and B's time with a factor of 1.3. Learner B: A uses 70 GB and B 85 GB on 80 GB GPUs; predict which candidate is picked.</p>
 <details><summary>Expected behavior (no full code)</summary>
 <p>Learner A: about 15,625 s and 16,250 s, so A wins. Learner B: A, because B does not fit, though B is faster. These checks cover the arithmetic; the convergence factor and memory numbers must come from measurements.</p>

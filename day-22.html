@@ -82,7 +82,7 @@ def hacking_flag(proxy_delta, true_delta, tol=0.0):
 def release_gate(new, base, max_drop):
     # names of metrics that fell by more than max_drop
     pass</pre>
-<p><a href="day21_rewardhack_practice.py" download>Download the Python starter and tests</a> · <a href="day21-rewardhack-practice.zip" download>Download ZIP</a>. Run <code>python3 day21_rewardhack_practice.py</code>. It intentionally begins with failing <code>NotImplementedError</code>s; implement the TODOs, then rerun.</p>
+<p><a href="day22_rewardhack_practice.py" download>Download the Python starter and tests</a> · <a href="day22-rewardhack-practice.zip" download>Download ZIP</a>. Run <code>python3 day22_rewardhack_practice.py</code>. It intentionally begins with failing <code>NotImplementedError</code>s; implement the TODOs, then rerun.</p>
 <p><strong>Independent transfer:</strong> Each person predicts a new case before running it. Learner A: from the deep example's counts, predict both models' precision. Learner B: with a gate of 0.02, predict which of precision, supported rate and coverage block the new model.</p>
 <details><summary>Expected behavior (no full code)</summary>
 <p>Learner A: 0.90 and 0.60. Learner B: precision and supported rate fail; coverage rose, so it passes. Precision is <code>None</code> when no reply cites anything. These checks cover bookkeeping; they do not make the checkers themselves trustworthy.</p>

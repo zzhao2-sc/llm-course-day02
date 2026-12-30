@@ -81,7 +81,7 @@ def p_no_signal(p, G):
 def signal_groups(groups):
     # indices of groups whose rewards are not all equal
     pass</pre>
-<p><a href="day20_grpo_practice.py" download>Download the Python starter and tests</a> · <a href="day20-grpo-practice.zip" download>Download ZIP</a>. Run <code>python3 day20_grpo_practice.py</code>. It intentionally begins with failing <code>NotImplementedError</code>s; implement the TODOs, then rerun.</p>
+<p><a href="day21_grpo_practice.py" download>Download the Python starter and tests</a> · <a href="day21-grpo-practice.zip" download>Download ZIP</a>. Run <code>python3 day21_grpo_practice.py</code>. It intentionally begins with failing <code>NotImplementedError</code>s; implement the TODOs, then rerun.</p>
 <p><strong>Independent transfer:</strong> Each person predicts a new case before running it. Learner A: rewards [1, 0, 0] with normalization; predict the advantages. Learner B: p = 0.9 and G = 8; predict the share of groups with no signal.</p>
 <details><summary>Expected behavior (no full code)</summary>
 <p>Learner A: about [+1.414, −0.707, −0.707]. Learner B: about 0.430, lower than 0.656 at G = 4 but still high. An all-equal group gives all zeros, not an error. These checks cover the arithmetic; they do not show the checker rewards the right thing.</p>

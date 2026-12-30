@@ -80,7 +80,7 @@ def coverage(rows, days):
 def final_status(result, days):
     # complete, partial, no_records or unknown
     pass</pre>
-<p><a href="day29_capstone_practice.py" download>Download the Python starter and tests</a> · <a href="day29-capstone-practice.zip" download>Download ZIP</a>. Run <code>python3 day29_capstone_practice.py</code>. It intentionally begins with failing <code>NotImplementedError</code>s; implement the TODOs, then rerun.</p>
+<p><a href="day30_capstone_practice.py" download>Download the Python starter and tests</a> · <a href="day30-capstone-practice.zip" download>Download ZIP</a>. Run <code>python3 day30_capstone_practice.py</code>. It intentionally begins with failing <code>NotImplementedError</code>s; implement the TODOs, then rerun.</p>
 <p><strong>Independent transfer:</strong> Each person predicts a new case before running it. Learner A: the script is timeout, timeout, rows; predict the status and the trace with one retry. Learner B: rows for days 1, 2, 2 and 5 with value 0, for 7 requested days; predict the coverage.</p>
 <details><summary>Expected behavior (no full code)</summary>
 <p>Learner A: unknown, with trace [(1, "timeout"), (2, "timeout")]; the third outcome is never requested. Learner B: 3 days covered, missing [3, 4, 6, 7]; the zero counts and the duplicate day 2 counts once. These tests cover the harness logic; they do not test a real service's failure modes.</p>

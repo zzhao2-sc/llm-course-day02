@@ -81,7 +81,7 @@ def dpo_loss(h_chosen, h_rejected, beta):
 def push_weight(h_chosen, h_rejected, beta):
     # sigmoid(-m)
     pass</pre>
-<p><a href="day17_dpo_practice.py" download>Download the Python starter and tests</a> · <a href="day17-dpo-practice.zip" download>Download ZIP</a>. Run <code>python3 day17_dpo_practice.py</code>. It intentionally begins with failing <code>NotImplementedError</code>s; implement the TODOs, then rerun.</p>
+<p><a href="day18_dpo_practice.py" download>Download the Python starter and tests</a> · <a href="day18-dpo-practice.zip" download>Download ZIP</a>. Run <code>python3 day18_dpo_practice.py</code>. It intentionally begins with failing <code>NotImplementedError</code>s; implement the TODOs, then rerun.</p>
 <p><strong>Independent transfer:</strong> Each person predicts a new case before running it. Learner A: β = 0.1, h⁺ = 2, h⁻ = −3; predict the loss. Learner B: predict the push weight for the margins 1 and −0.5.</p>
 <details><summary>Expected behavior (no full code)</summary>
 <p>Learner A: m = 0.5, loss ≈ 0.474. Learner B: ≈ 0.269 and ≈ 0.622. A margin of −1000 should give a loss of about 1000, not an overflow error. These checks cover the arithmetic; they do not show that the preference labels are right.</p>

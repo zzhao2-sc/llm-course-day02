@@ -85,7 +85,7 @@ def aggregate(examples, mode):
 def global_token_mean(microbatches):
     # one token mean over all microbatches, not a mean of means
     pass</pre>
-<p><a href="day15_sft_practice.py" download>Download the Python starter and tests</a> · <a href="day15-sft-practice.zip" download>Download ZIP</a>. Run <code>python3 day15_sft_practice.py</code>. It intentionally begins with failing <code>NotImplementedError</code>s; implement the TODOs, then rerun.</p>
+<p><a href="day16_sft_practice.py" download>Download the Python starter and tests</a> · <a href="day16-sft-practice.zip" download>Download ZIP</a>. Run <code>python3 day16_sft_practice.py</code>. It intentionally begins with failing <code>NotImplementedError</code>s; implement the TODOs, then rerun.</p>
 <p><strong>Independent transfer:</strong> Each person predicts a new case before running it. Learner A: two replies with 3 and 1 response tokens; predict every token's weight under both aggregations. Learner B: the two-GPU variant as microbatches; predict the global token mean and the naive mean of means.</p>
 <details><summary>Expected behavior (no full code)</summary>
 <p>Learner A: token mean 1/4 for all four tokens; sample mean 1/6, 1/6, 1/6 and 1/2. In both cases the weights sum to 1. Learner B: 1.25 versus 1.5. A reply whose tokens are all masked has no tokens; the sample mean skips it, and a batch with no tokens returns <code>None</code>. These functions check the bookkeeping; they do not show the trained agent is better.</p>

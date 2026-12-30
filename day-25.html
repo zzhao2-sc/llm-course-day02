@@ -82,7 +82,7 @@ def percentile(values, q):
 def static_utilization(lengths, batch):
     # useful slot-steps / occupied slot-steps
     pass</pre>
-<p><a href="day24_serving_practice.py" download>Download the Python starter and tests</a> · <a href="day24-serving-practice.zip" download>Download ZIP</a>. Run <code>python3 day24_serving_practice.py</code>. It intentionally begins with failing <code>NotImplementedError</code>s; implement the TODOs, then rerun.</p>
+<p><a href="day25_serving_practice.py" download>Download the Python starter and tests</a> · <a href="day25-serving-practice.zip" download>Download ZIP</a>. Run <code>python3 day25_serving_practice.py</code>. It intentionally begins with failing <code>NotImplementedError</code>s; implement the TODOs, then rerun.</p>
 <p><strong>Independent transfer:</strong> Each person predicts a new case before running it. Learner A: arrival at 0, the first token at 0.8 s and four more at 0.9, 1.0, 1.1 and 1.2 s; predict TTFT and TPOT. Learner B: lengths 10, 10, 10, 50, 20, 20 with batches of 2 in order; predict the utilization.</p>
 <details><summary>Expected behavior (no full code)</summary>
 <p>Learner A: TTFT 0.8 s, TPOT 0.1 s. Learner B: batches (10, 10), (10, 50), (20, 20) occupy 20 + 100 + 40 = 160 slot-steps for 120 tokens, 75%. A request with one token has no TPOT. These checks cover the arithmetic; they do not replace a load test on real traffic.</p>

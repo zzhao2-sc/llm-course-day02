@@ -84,7 +84,7 @@ def ratio_variance(old, new):
 def shaped_rewards(score, logp_policy, logp_ref, beta):
     # -beta * (lp - lr) per token, plus score on the last token
     pass</pre>
-<p><a href="day19_kl_practice.py" download>Download the Python starter and tests</a> · <a href="day19-kl-practice.zip" download>Download ZIP</a>. Run <code>python3 day19_kl_practice.py</code>. It intentionally begins with failing <code>NotImplementedError</code>s; implement the TODOs, then rerun.</p>
+<p><a href="day20_kl_practice.py" download>Download the Python starter and tests</a> · <a href="day20-kl-practice.zip" download>Download ZIP</a>. Run <code>python3 day20_kl_practice.py</code>. It intentionally begins with failing <code>NotImplementedError</code>s; implement the TODOs, then rerun.</p>
 <p><strong>Independent transfer:</strong> Each person predicts a new case before running it. Learner A: compute KL(ref‖new) for the challenge numbers and predict whether it equals KL(new‖ref). Learner B: score 1.0, policy log probs [−0.5, −1.0], reference log probs [−0.7, −0.9], β = 0.1; predict the two per-token rewards.</p>
 <details><summary>Expected behavior (no full code)</summary>
 <p>Learner A: about 0.0257 nats, not 0.0282, because KL is asymmetric. Learner B: [−0.02, 1.01]. A zero in q where p is positive gives infinity. These checks cover the arithmetic; they do not choose β or a KL target for you.</p>
