@@ -1,7 +1,45 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Day 12: PPO, probability ratios, clipping and KL</title><style>body{margin:0;background:#f5f7fc;color:#1e293b;font:17px/1.7 system-ui,-apple-system,sans-serif}main{max-width:800px;margin:auto;padding:20px}section{background:white;border:1px solid #dbe3ef;border-radius:14px;padding:20px;margin:16px 0}h1,h2,h3{line-height:1.3}a{color:#1456b8}details{background:#edf4ff;border-radius:8px;padding:14px;margin:12px 0}summary{cursor:pointer;font-weight:700}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#eef3fa;padding:14px;border-radius:8px}textarea{box-sizing:border-box;width:100%;min-height:110px;font:inherit}fieldset{border:1px solid #b9c9dd;border-radius:10px;margin:15px 0}label{display:block;margin:9px 0}nav{display:flex;justify-content:space-between;gap:12px}code{background:#eef3fa;padding:2px 4px}figure.diagram{margin:18px 0;padding:10px;background:#fbfdff;border:1px solid #dbe3ef;border-radius:12px}figure.diagram .diagram-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}figure.diagram svg{display:block;width:100%;height:auto}figure.diagram figcaption{margin-top:8px;padding:0 4px;font-size:15px;line-height:1.5;color:#475569}table{border-collapse:collapse;width:100%;margin:14px 0}th,td{border:1px solid #dbe3ef;padding:8px 10px;text-align:left;vertical-align:top}th{background:#eef3fa}.callout{border-left:4px solid #b45309;background:#fffbeb;padding:10px 14px;border-radius:0 8px 8px 0;margin:14px 0}.callout p{margin:.3em 0}details:has(figure.diagram)>figure.diagram{margin-left:-14px;margin-right:-14px}</style></head><body><main><nav><a href="day-11.html">Day 11</a><a href="index.html">Course home</a><a href="day-13.html">Day 13</a></nav><h1>Day 12: PPO: Probability Ratio, Clipping and KL</h1>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Day 12: PPO, probability ratios, clipping and KL</title><style>body{margin:0;background:#f5f7fc;color:#1e293b;font:17px/1.7 system-ui,-apple-system,sans-serif}main{max-width:800px;margin:auto;padding:20px}section{background:white;border:1px solid #dbe3ef;border-radius:14px;padding:20px;margin:16px 0}h1,h2,h3{line-height:1.3}a{color:#1456b8}details{background:#edf4ff;border-radius:8px;padding:14px;margin:12px 0}summary{cursor:pointer;font-weight:700}pre{white-space:pre-wrap;overflow-wrap:anywhere;background:#eef3fa;padding:14px;border-radius:8px}textarea{box-sizing:border-box;width:100%;min-height:110px;font:inherit}fieldset{border:1px solid #b9c9dd;border-radius:10px;margin:15px 0}label{display:block;margin:9px 0}nav{display:flex;justify-content:space-between;gap:12px}code{background:#eef3fa;padding:2px 4px}figure.diagram{margin:18px 0;padding:10px;background:#fbfdff;border:1px solid #dbe3ef;border-radius:12px}figure.diagram .diagram-scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}figure.diagram svg{display:block;width:100%;height:auto}figure.diagram figcaption{margin-top:8px;padding:0 4px;font-size:15px;line-height:1.5;color:#475569}table{border-collapse:collapse;width:100%;margin:14px 0}th,td{border:1px solid #dbe3ef;padding:8px 10px;text-align:left;vertical-align:top}th{background:#eef3fa}.callout{border-left:4px solid #b45309;background:#fffbeb;padding:10px 14px;border-radius:0 8px 8px 0;margin:14px 0}.callout p{margin:.3em 0}details:has(figure.diagram)>figure.diagram{margin-left:-14px;margin-right:-14px}</style><link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.19.6/dist/katex.min.css" integrity="sha384-BEr4uE5jhhMZajMxrUuiDsUH3oYU4Sa5CAHJFgwRcgDPPGPQYWen85GahgSWzGOr" crossorigin="anonymous">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.19.6/dist/katex.min.js" integrity="sha384-XiaKOUE+Icv8TQR/khDY2VqGlKBvSNShT4Fj7d5e+K0XvRjP1jhIpNN18oG+Vvd/" crossorigin="anonymous"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.19.6/dist/contrib/auto-render.min.js" integrity="sha384-EuueiR9dKnqzLXvC6pAUEt3tJ1tkTlO97f7N3Ce89pwD4ImNXZ4caczsLvoGyxPi" crossorigin="anonymous"></script>
+<style>
+.baseline-katex .katex-display{overflow-x:auto;overflow-y:hidden;padding:4px 0}
+#baseline-example td,#baseline-example th{padding:6px 4px;text-align:center;font-size:14px}
+@media(max-width:640px){
+#baseline-example,#baseline-example tbody{display:block}
+#baseline-example thead{display:none}
+#baseline-example tr{display:block;margin-bottom:10px}
+#baseline-example td,#baseline-example th{display:flex;justify-content:space-between;gap:8px;text-align:left;flex-wrap:wrap}
+#baseline-example td::before{content:attr(data-label);color:#475569}
+}
+</style>
+<script>
+document.addEventListener("DOMContentLoaded", function () {
+  if (typeof renderMathInElement !== "function") return;
+  document.querySelectorAll(".baseline-katex").forEach(function (el) {
+    renderMathInElement(el, {
+      delimiters: [
+        {left: "\\[", right: "\\]", display: true},
+        {left: "\\(", right: "\\)", display: false}
+      ],
+      throwOnError: false
+    });
+  });
+});
+</script><style>
+#ppo-clipping-cases td .katex{white-space:nowrap}
+@media(max-width:640px){
+#ppo-clipping-cases,#ppo-clipping-cases tbody{display:block}
+#ppo-clipping-cases thead{display:none}
+#ppo-clipping-cases tr{display:block;margin-bottom:12px}
+#ppo-clipping-cases td,#ppo-clipping-cases th{display:block}
+#ppo-clipping-cases td{background:#fbfdff}
+#ppo-clipping-cases td::before{content:attr(data-label);display:block;color:#475569;font-size:14px}
+}
+</style>
+</head><body><main><nav><a href="day-11.html">Day 11</a><a href="index.html">Course home</a><a href="day-13.html">Day 13</a></nav><h1>Day 12: PPO: Probability Ratio, Clipping and KL</h1>
 <p><strong>45-minute target · for two learners.</strong> Take turns as interviewer and engineer. Explain your reasoning in English. Work at your own pace. Think first; explanations stay collapsed until you open them. <strong>Core 45-minute path:</strong> recap, the roles of the models, the ratio and the clipped objective, the negative-advantage example, the hands-on table, and the basic review question. The multiple-choice questions, the discussion questions and the optional coding practice can be a second session.</p>
 <section><h2>0–5 min · Recall the essential concepts</h2>
-<p><strong>From Day 11:</strong> a policy-gradient step uses the advantage A = G − b times ∇log π(a|s). A baseline lowers the variance as long as it does not depend on the sampled action. Today adds what makes this practical for language models: reusing each batch of samples for several steps without letting the policy run away.</p>
+<p><strong>From Day 11:</strong> a policy-gradient step uses the advantage A = G − b times ∇log π(a|s). A baseline lowers the variance as long as it does not depend on the sampled action. Today adds what makes this practical for language models: reusing each batch of samples for several steps while discouraging the policy from moving too far.</p>
 <p><strong>The running example for this lesson: one PPO update of the refund agent.</strong> The agent writes replies to timeout prompts, a checker or reward model scores them, and we update the model so that good replies, such as “status unknown, checking K1”, become more likely.</p>
 <p><strong>PPO (proximal policy optimization)</strong> uses five roles. The <strong>old policy</strong> π<sub>old</sub> is a snapshot that sampled this batch. The <strong>reward model</strong> or checker scores each reply. The <strong>value model</strong> V(s), also called the critic, is the learned baseline from Day 11 that turns rewards into advantages. The <strong>new policy</strong> π<sub>θ</sub> is the model being trained. The <strong>reference policy</strong> π<sub>ref</sub>, usually the frozen SFT model, is only used to measure drift. See Figure 1.</p>
 <figure class="diagram"><div class="diagram-scroll"><svg viewBox="0 0 320 452" role="img" aria-label="The models in one PPO update for the refund agent. The old policy, a snapshot of the policy, samples replies. A reward model or checker scores them. A value model gives a baseline, which turns rewards into advantages. The new policy is trained with the clipped objective. A frozen reference policy, usually the SFT model, is used only to measure and penalize drift through a KL term." xmlns="http://www.w3.org/2000/svg"><defs><marker id="d12ab" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1456b8"/></marker><marker id="d12ag" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#15803d"/></marker><marker id="d12ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#b91c1c"/></marker><marker id="d12aa" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#b45309"/></marker><marker id="d12am" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#64748b"/></marker></defs><rect x="0" y="0" width="320" height="452" fill="#ffffff"/><rect x="10" y="6" width="300" height="56" rx="8" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/><text x="160" y="29" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="16" fill="#64748b" text-anchor="middle" font-weight="700">Old policy πold</text><text x="160" y="49" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="16" fill="#1e293b" text-anchor="middle" font-weight="400">snapshot: samples the replies</text><line x1="160" y1="62" x2="160" y2="84" stroke="#1456b8" stroke-width="2" marker-end="url(#d12ab)"/><rect x="10" y="86" width="300" height="56" rx="8" fill="#dcfce7" stroke="#15803d" stroke-width="1.5"/><text x="160" y="109" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="16" fill="#15803d" text-anchor="middle" font-weight="700">Reward model or checker</text><text x="160" y="129" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="16" fill="#1e293b" text-anchor="middle" font-weight="400">scores each reply</text><line x1="160" y1="142" x2="160" y2="164" stroke="#1456b8" stroke-width="2" marker-end="url(#d12ab)"/><rect x="10" y="166" width="300" height="56" rx="8" fill="#fef3c7" stroke="#b45309" stroke-width="1.5"/><text x="160" y="189" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="16" fill="#b45309" text-anchor="middle" font-weight="700">Value model V(s)</text><text x="160" y="209" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="16" fill="#1e293b" text-anchor="middle" font-weight="400">baseline → advantage A</text><line x1="160" y1="222" x2="160" y2="244" stroke="#1456b8" stroke-width="2" marker-end="url(#d12ab)"/><rect x="10" y="246" width="300" height="76" rx="8" fill="#dbeafe" stroke="#1456b8" stroke-width="1.5"/><text x="160" y="269" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="16" fill="#1456b8" text-anchor="middle" font-weight="700">New policy πθ</text><text x="160" y="289" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="16" fill="#1e293b" text-anchor="middle" font-weight="400">trained on the clipped</text><text x="160" y="309" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="16" fill="#1e293b" text-anchor="middle" font-weight="400">objective, several steps</text><line x1="160" y1="344" x2="160" y2="324" stroke="#b45309" stroke-width="2" marker-end="url(#d12aa)"/><rect x="10" y="346" width="300" height="100" rx="8" fill="#ffffff" stroke="#b9c9dd" stroke-width="1.5"/><text x="160" y="371" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="16" fill="#1e293b" text-anchor="middle" font-weight="700">Reference policy πref</text><text x="160" y="391" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="16" fill="#1e293b" text-anchor="middle" font-weight="400">frozen, often the SFT model</text><text x="160" y="411" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="16" fill="#1e293b" text-anchor="middle" font-weight="400">KL penalty: how far has</text><text x="160" y="431" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="16" fill="#1e293b" text-anchor="middle" font-weight="400">πθ drifted from it?</text></svg></div><figcaption><strong>Figure 1.</strong> The models in one PPO update. The old policy produces the data; the reference policy only measures drift. They are different roles even when they start from the same weights.</figcaption></figure>
@@ -10,14 +48,44 @@
 
 <section><h2>5–20 min · Understand the mechanism</h2>
 <h3>The probability ratio</h3>
-<p>For a sampled action, the <strong>probability ratio</strong> is r = π<sub>θ</sub>(a|s) / π<sub>old</sub>(a|s). At the start of an update the two policies are the same, so r = 1. After a few gradient steps on the same batch, r &gt; 1 means the new policy makes this reply more likely than the policy that sampled it, and r &lt; 1 means less likely. Multiplying by r corrects for the fact that the batch came from the old policy.</p>
+<p>For a sampled action, the <strong>probability ratio</strong> is r = π<sub>θ</sub>(a|s) / π<sub>old</sub>(a|s). At the start of an update the two policies are the same, so r = 1. After a few gradient steps on the same batch, r &gt; 1 means the new policy makes this reply more likely than the policy that sampled it, and r &lt; 1 means less likely. Multiplying by r corrects for the fact that the batch came from the old policy. Its value does not tell us the size or the sign of the advantage A.</p>
 <h3>The clipped objective</h3>
-<p>PPO maximizes the <strong>surrogate objective</strong> min(r · A, clip(r, 1 − ε, 1 + ε) · A), averaged over the batch. Here <strong>clip</strong> limits r to the band from 1 − ε to 1 + ε, and ε is a small number such as 0.2. Taking the minimum means the objective never rewards moving r further outside the band in the direction the advantage favours. Where the clipped term wins, the objective is flat in r, so those samples give no gradient.</p>
-<p>Clipping is a limit on the <em>incentive</em> from these samples. It is not a hard limit on each token's ratio, and it is not a limit on the <strong>KL divergence</strong>, the standard measure of how different two probability distributions are. Drift from the reference policy is handled separately, by a KL penalty and by monitoring.</p>
-<p><strong>Read with a question in mind:</strong> under what assumption does clipping keep the update small? That the samples in this batch represent where the policy is moving. Which changed condition would overturn the conclusion? Many steps on the same batch, or tokens that were never sampled, can move the policy without any clipped sample noticing.</p>
+<div class="baseline-katex">
+<p>PPO maximizes the <strong>surrogate objective</strong>, averaged over the batch:</p>
+\[\min\bigl(rA,\ \operatorname{clip}(r,\ 1-\varepsilon,\ 1+\varepsilon)\,A\bigr)\]
+<p>Here \(\varepsilon\) is a small number such as 0.2. The clipped value appears only in the second term. <strong>Clipping does not constrain \(r\) itself.</strong> The ratio \(r=\pi_\theta(a\mid s)/\pi_{\mathrm{old}}(a\mid s)\) is determined by the current parameters \(\theta\), and it can be any nonnegative value. If the refund agent's bad reply, a confident “refunded” after a timeout, has \(r=1.5\), that ratio stays 1.5. PPO computes both terms and takes the smaller one.</p>
+
+<p>Why multiply by \(r\) at all? The batch was sampled from \(\pi_{\mathrm{old}}\), while we want to improve \(\pi_\theta\). <strong>Importance sampling</strong> estimates an average under one distribution using samples from another, weighting each sample by the probability ratio. For replies \(a\) to the same prompt \(s\), and treating the recorded advantage as fixed,</p>
+\[\mathbb{E}_{\pi_\theta}[A]
+=\mathbb{E}_{\pi_{\mathrm{old}}}[r\,A].\]
+<p>Here \(A\) abbreviates \(A(s,a)\) and each expectation is over replies to the fixed prompt \(s\). The equality follows by rewriting \(\pi_\theta(a\mid s)=\pi_{\mathrm{old}}(a\mid s)\,r\) in the sum over replies. This holds when the old policy gives nonzero probability to every reply the new policy can choose. The ratio is therefore a correction factor; it is not meant to shrink or amplify anything. At the start of an update, \(\theta=\theta_{\mathrm{old}}\) and \(r=1\). Since the old probability does not depend on \(\theta\),</p>
+\[\nabla_\theta r=r\,\nabla_\theta\log\pi_\theta(a\mid s)\]
+\[\nabla_\theta(rA)\Big|_{\theta=\theta_{\rm old}}
+=A\,\nabla_\theta\log\pi_\theta(a\mid s)\]
+<p>The first line holds in general; the second substitutes \(r=1\) and is exactly the REINFORCE gradient from Day 11. A large \(r\) does not imply a large \(A\): \(r\) measures how much the policy's probability for that reply changed, and \(A\) measures how good the reply was compared with the baseline. The two quantities are independent. The same refund reply with \(A=-2\) could have \(r=0.5\), and so could a good reply with \(A=+2\). PPO does not multiply by \(r\) to keep a large advantage in check.</p>
+
+<p>Clipping changes the <strong>gradient</strong>, the signal the optimizer uses to change \(\theta\). Once \(r\) passes \(1+\varepsilon\) with \(A&gt;0\), or drops below \(1-\varepsilon\) with \(A&lt;0\), clipping sets this sample's gradient to zero and removes its incentive to keep moving. Moving in the wrong direction is never clipped: if \(A&lt;0\) and \(r&gt;1+\varepsilon\), or if \(A&gt;0\) and \(r&lt;1-\varepsilon\), the minimum picks the unclipped term \(rA\), and the full gradient pulls \(r\) back. Inside the range, \(1-\varepsilon&lt;r&lt;1+\varepsilon\), both terms are equal, so the minimum is the same either way and the sample gives its normal gradient, \(A\nabla_\theta r\).</p>
+<p>The table covers the four cases outside the range for \(\varepsilon=0.2\), where the range is \([0.8,1.2]\). Each minimum lists the unclipped term first and the clipped term second.</p>
+<div class="diagram-scroll">
+<table id="ppo-clipping-cases">
+<thead><tr><th scope="col">Advantage</th><th scope="col">Too far in the direction the advantage pushes</th><th scope="col">Outside the range on the wrong side</th></tr></thead>
+<tbody>
+<tr><th scope="row">\(A&gt;0\)<br>Good reply, such as “status unknown, checking K1”</th>
+<td data-label="Too far in the favoured direction">\(r&gt;1+\varepsilon\): <strong>clipped term</strong><br>\(A=+2,\ r=1.5\)<br>\(\min(3,\ 2.4)=2.4\)<br>No gradient</td>
+<td data-label="Outside on the wrong side">\(r&lt;1-\varepsilon\): <strong>unclipped term</strong><br>\(A=+2,\ r=0.5\)<br>\(\min(1,\ 1.6)=1\)<br>Gradient raises \(r\)</td></tr>
+<tr><th scope="row">\(A&lt;0\)<br>Bad reply, such as a confident “refunded”</th>
+<td data-label="Too far in the favoured direction">\(r&lt;1-\varepsilon\): <strong>clipped term</strong><br>\(A=-2,\ r=0.5\)<br>\(\min(-1,\ -1.6)=-1.6\)<br>No gradient</td>
+<td data-label="Outside on the wrong side">\(r&gt;1+\varepsilon\): <strong>unclipped term</strong><br>\(A=-2,\ r=1.5\)<br>\(\min(-3,\ -2.4)=-3\)<br>Gradient lowers \(r\)</td></tr>
+</tbody>
+</table>
+</div>
+
+<p><strong>Read with a question in mind:</strong> under what assumption does clipping keep the update small? Clipping only zeroes the gradient for samples that are already outside the range. It cannot stop a single optimizer step that starts inside the range and overshoots it. Updates therefore stay small only if the learning rate is small and each batch is reused for few epochs or minibatch steps. Then \(r\) drifts gradually away from 1, and a sample that passes the boundary in the favoured direction stops contributing before it goes much farther. A large advantage or a large learning rate can push \(r\) well past \(1\pm\varepsilon\) in one step, and many epochs can accumulate a large drift; other samples in the batch can also move a reply's probability through shared parameters.</p>
+<p>The wrong-direction case has no cap at all. For the bad refund reply with \(A=-2\) and \(r=1.5\), or \(r=3\), the unclipped term keeps contributing its gradient. Which changed condition would overturn the conclusion? Many steps on the same batch, a large step, or tokens that were never sampled, whose probabilities can still change because the model updates shared parameters. That is why PPO implementations also monitor the approximate <strong>KL divergence</strong> to \(\pi_{\mathrm{old}}\), a measure of how different two probability distributions are, and stop early when it grows too large, or add a KL penalty. Clipping is not a hard limit on each token's ratio, nor a limit on KL. Drift from the reference policy \(\pi_{\mathrm{ref}}\) is handled separately, by a KL penalty and by monitoring.</p>
+</div>
 
 <h3>Deep example: a negative advantage outside the band</h3>
-<p>Let ε = 0.2, A = −2 (a bad reply, such as a confident “refunded” after a timeout), and r = 1.5: the new policy has already made this bad reply more likely. Then r · A = −3, and the clipped term is 1.2 × (−2) = −2.4. The minimum is −3, the unclipped term. See Figure 2.</p>
+<p>Let ε = 0.2, A = −2 (a bad reply, such as a confident “refunded” after a timeout), and r = 1.5: the new policy has already made this bad reply more likely. Then r · A = −3, and the clipped term is 1.2 × (−2) = −2.4. Only the second term uses 1.2; the policy's actual ratio remains 1.5. The minimum is −3, the unclipped term. See Figure 2.</p>
 <figure class="diagram"><div class="diagram-scroll"><svg viewBox="0 0 320 330" role="img" aria-label="The deep example with epsilon 0.2, advantage minus 2 and ratio 1.5. Unclipped term r times A is minus 3. Clipped term 1.2 times minus 2 is minus 2.4. The minimum is minus 3, the unclipped term, so the objective still has a slope that pushes r down: the update still makes this bad reply less likely." xmlns="http://www.w3.org/2000/svg"><defs><marker id="d12bb" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1456b8"/></marker><marker id="d12bg" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#15803d"/></marker><marker id="d12br" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#b91c1c"/></marker><marker id="d12ba" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#b45309"/></marker><marker id="d12bm" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#64748b"/></marker></defs><rect x="0" y="0" width="320" height="330" fill="#ffffff"/><text x="160" y="20" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="16" fill="#1e293b" text-anchor="middle" font-weight="700">ε = 0.2, A = −2, r = 1.5</text><rect x="10" y="32" width="145" height="76" rx="8" fill="#dbeafe" stroke="#1456b8" stroke-width="1.5"/><text x="82.5" y="55" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="16" fill="#1456b8" text-anchor="middle" font-weight="700">r · A</text><text x="82.5" y="75" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="16" fill="#1e293b" text-anchor="middle" font-weight="400">1.5 × (−2)</text><text x="82.5" y="95" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="16" fill="#1e293b" text-anchor="middle" font-weight="400">= −3</text><rect x="165" y="32" width="145" height="76" rx="8" fill="#f1f5f9" stroke="#64748b" stroke-width="1.5"/><text x="237.5" y="55" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="16" fill="#64748b" text-anchor="middle" font-weight="700">clip(r) · A</text><text x="237.5" y="75" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="16" fill="#1e293b" text-anchor="middle" font-weight="400">1.2 × (−2)</text><text x="237.5" y="95" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="16" fill="#1e293b" text-anchor="middle" font-weight="400">= −2.4</text><line x1="82" y1="108" x2="140" y2="136" stroke="#1456b8" stroke-width="2" marker-end="url(#d12bb)"/><line x1="237" y1="108" x2="180" y2="136" stroke="#64748b" stroke-width="2" marker-end="url(#d12bm)"/><rect x="10" y="138" width="300" height="56" rx="8" fill="#fee2e2" stroke="#b91c1c" stroke-width="1.5"/><text x="160" y="161" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="16" fill="#b91c1c" text-anchor="middle" font-weight="700">min(−3, −2.4) = −3</text><text x="160" y="181" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="16" fill="#1e293b" text-anchor="middle" font-weight="400">the unclipped term is chosen</text><line x1="160" y1="194" x2="160" y2="218" stroke="#b91c1c" stroke-width="2" marker-end="url(#d12br)"/><rect x="10" y="220" width="300" height="100" rx="8" fill="#fef3c7" stroke="#b45309" stroke-width="1.5"/><text x="160" y="245" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="16" fill="#b45309" text-anchor="middle" font-weight="700">Slope is not zero</text><text x="160" y="265" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="16" fill="#1e293b" text-anchor="middle" font-weight="400">the update still pushes</text><text x="160" y="285" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="16" fill="#1e293b" text-anchor="middle" font-weight="400">r down: this bad reply</text><text x="160" y="305" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="16" fill="#1e293b" text-anchor="middle" font-weight="400">becomes less likely</text></svg></div><figcaption><strong>Figure 2.</strong> A negative advantage outside the clip band on the high side. The minimum picks the unclipped term, so the objective still pushes this reply's probability down.</figcaption></figure>
 <p>Because the unclipped term is chosen, the objective still has a slope in r, and the update keeps pushing this reply's probability down. Clipping does not protect a mistake from being corrected; it only stops the update from chasing a reply too far in the direction it already likes.</p>
 
@@ -55,7 +123,65 @@
 <p><strong>B.</strong> The old policy is refreshed every update; the reference is usually the frozen SFT model.</p>
 </details>
 </fieldset>
+<fieldset class="baseline-katex"><legend><strong>Q4 — A bad reply that became more likely.</strong> The refund agent wrote a bad reply. Consider \(\varepsilon=0.2\), \(A=-2\), and \(r=1.5\). Which term does the minimum in the PPO objective pick, and does this sample give a gradient?</legend>
+<label><input type="radio" name="q4"> A. The clipped term \(-2.4\), with no gradient, because clipping holds \(r\) at 1.2.</label>
+<label><input type="radio" name="q4"> B. The unclipped term \(-3\), with a gradient that lowers \(r\).</label>
+<label><input type="radio" name="q4"> C. The unclipped term \(-3\), with no gradient, because every ratio outside \([0.8,1.2]\) loses its gradient.</label>
+<label><input type="radio" name="q4"> D. This situation cannot occur, because PPO prevents \(r\) from rising above 1.2.</label>
+<details><summary>Check Q4</summary>
+<p><strong>B.</strong> The two terms are \(1.5\times(-2)=-3\) and \(1.2\times(-2)=-2.4\), and \(\min(-3,\ -2.4)=-3\). The ratio is still 1.5, and the unclipped term pushes the bad reply's probability down. A describes clipping as a constraint on \(r\). C and D miss that moving in the wrong direction is never clipped: for a negative advantage, this sample loses its gradient only when \(r\) falls below 0.8.</p>
+</details>
+</fieldset>
 
+</section>
+
+<section><h2>Multiple-Choice Self-Check</h2>
+<p>Extra practice. Choose independently first. There is one best answer per question; open the answer only after you have chosen.</p>
+
+<fieldset><legend><strong>Q1 — Reading the ratio.</strong> For a sampled reply, r = π<sub>θ</sub>(a|s) / π<sub>old</sub>(a|s) = 0.8. What does this mean?</legend>
+<label><input type="radio" name="d12sc1"> A. The reply's reward fell by 20%.</label>
+<label><input type="radio" name="d12sc1"> B. The new policy gives this reply 20% less probability than the policy that sampled it.</label>
+<label><input type="radio" name="d12sc1"> C. The KL divergence is 0.8.</label>
+<label><input type="radio" name="d12sc1"> D. The reply was rejected by an annotator.</label>
+<details><summary>Show answer for Q1</summary>
+<p><strong>B.</strong> The ratio compares the new and old policies on one sampled action.</p><p>A confuses probability with reward. C confuses the ratio with a divergence over the whole distribution. D confuses PPO with preference data.</p>
+</details></fieldset>
+
+<fieldset><legend><strong>Q2 — Negative advantage.</strong> With ε = 0.2, A = −2 and r = 0.5, what is the clipped objective min(r·A, clip(r, 0.8, 1.2)·A)?</legend>
+<label><input type="radio" name="d12sc2"> A. −1.0</label>
+<label><input type="radio" name="d12sc2"> B. −1.6</label>
+<label><input type="radio" name="d12sc2"> C. −2.0</label>
+<label><input type="radio" name="d12sc2"> D. 1.6</label>
+<details><summary>Show answer for Q2</summary>
+<p><strong>B.</strong> clip(0.5, 0.8, 1.2) = 0.8, so the two terms are 0.5 × −2 = −1.0 and 0.8 × −2 = −1.6, and the minimum is −1.6.</p><p>A is the unclipped term, which is larger. C uses r = 1. D has the wrong sign.</p>
+</details></fieldset>
+
+<fieldset><legend><strong>Q3 — Where the objective is flat.</strong> For which sample does clipping make the PPO objective flat in r?</legend>
+<label><input type="radio" name="d12sc3"> A. A = +1 and r = 1.1.</label>
+<label><input type="radio" name="d12sc3"> B. A = +1 and r = 1.5.</label>
+<label><input type="radio" name="d12sc3"> C. A = −1 and r = 1.5.</label>
+<label><input type="radio" name="d12sc3"> D. A = +1 and r = 0.5.</label>
+<details><summary>Show answer for Q3</summary>
+<p><strong>B.</strong> With a positive advantage, once r is above 1 + ε the minimum picks the clipped term, so this sample gives no gradient. The actual ratio can still be above 1 + ε.</p><p>A is inside the band. C has a negative advantage with a large r, where the unclipped term is the minimum and still changes with r. D has a positive advantage with a small r, which is not clipped.</p>
+</details></fieldset>
+
+<fieldset><legend><strong>Q4 — Old policy and reference policy.</strong> Which statement about π<sub>old</sub> and π<sub>ref</sub> is supported?</legend>
+<label><input type="radio" name="d12sc4"> A. They are always the same model.</label>
+<label><input type="radio" name="d12sc4"> B. π<sub>old</sub> sampled this batch and is refreshed; π<sub>ref</sub> is a fixed anchor, usually the frozen SFT model, used to measure drift.</label>
+<label><input type="radio" name="d12sc4"> C. π<sub>ref</sub> samples the replies.</label>
+<label><input type="radio" name="d12sc4"> D. π<sub>old</sub> is only used for the KL penalty.</label>
+<details><summary>Show answer for Q4</summary>
+<p><strong>B.</strong> They are different roles even if they start from the same weights.</p><p>A is not always true. C is wrong because the old policy samples the batch. D swaps the roles: the reference is used for the KL penalty.</p>
+</details></fieldset>
+
+<fieldset><legend><strong>Q5 — Clipping is not a KL bound.</strong> After a PPO update, every ratio stayed inside [0.8, 1.2]. Can you conclude that the KL divergence from the old policy is small?</legend>
+<label><input type="radio" name="d12sc5"> A. Yes, clipping guarantees a KL bound.</label>
+<label><input type="radio" name="d12sc5"> B. No. Clipping removes the incentive from some sampled actions, but it is not a hard constraint on the policy, and the KL should be measured separately.</label>
+<label><input type="radio" name="d12sc5"> C. Yes, because the ratios are probabilities.</label>
+<label><input type="radio" name="d12sc5"> D. No, because KL is always zero in PPO.</label>
+<details><summary>Show answer for Q5</summary>
+<p><strong>B.</strong> Clipping changes the objective; it does not strictly prevent the policy from moving, so drift is tracked with a measured KL.</p><p>A states the guarantee clipping does not give. C confuses ratios with probabilities. D is false because updates do change the policy.</p>
+</details></fieldset>
 </section>
 
 <section><h2>20–35 min · Hands-on / design</h2>
@@ -106,12 +232,692 @@ def approx_kl(old_logps, new_logps):
 <h3>Question 1 — Why not plain REINFORCE?</h3>
 <p>In an interview: “Why not run Day 11's REINFORCE for several epochs on the same batch?”</p>
 <details><summary>Sample answer to question 1</summary>
-<p>“After the first step the batch no longer comes from the current policy, so the plain estimate is off. The ratio corrects for that, and clipping stops the policy from moving far on evidence from one batch. That lets us reuse expensive samples a few times instead of generating new ones after every step.”</p>
+<p>“After the first step the batch no longer comes from the current policy, so the plain estimate is off. The ratio corrects for that, and clipping removes the incentive to keep moving in the favoured direction, which discourages large changes based on one batch but does not strictly prevent them. That lets us reuse expensive samples a few times instead of generating new ones after every step.”</p>
 </details>
 <h3>Question 2 — The KL coefficient</h3>
 <p>The KL penalty toward the reference policy has a weight. What happens if it is far too high, or far too low?</p>
 <details><summary>Sample answer to question 2</summary>
 <p>“Too high, and the policy barely moves from the SFT model, so the reward hardly improves. Too low, and the policy can drift into replies that please the reward model but read badly, which is reward hacking from Day 11. I would tune it against held-out human review and track the KL during training, not only the reward.”</p>
+</details>
+</section>
+
+<section class="baseline-katex" id="semantic-ids"><h2>Optional extension · OneRec and semantic IDs for recommendation</h2>
+<p>The refund agent generates its reply one token at a time. When the same customer finishes reading the refund status and opens the store, the store may show a short product video or an ad. A <strong>generative recommender</strong> chooses that item by generating a short sequence of tokens, just as the refund agent generates a reply. Its <strong>state</strong> \(s\) is what the store knows about the customer, and its <strong>action</strong> is the generated item. We write the reward as \(R\) here, keeping \(r\) for the probability ratio. Choosing one item and learning from its immediate result is a <strong>contextual bandit</strong>, the one-step case of reinforcement learning.</p>
+<p>Kuaishou's <a href="https://arxiv.org/abs/2502.18965">OneRec</a> replaces a cascade of separate retrieval and ranking models with one generative model for short-video recommendations. <strong>Retrieval</strong> normally finds candidate items, and <strong>ranking</strong> orders them. OneRec instead produces the recommended items directly. In our toy store, Ad A is about running shoes, Ad D is about new trail shoes, Ad B is about kitchen knives, and Ad C is about a phone game.</p>
+
+<h3>From item content to semantic ID tokens</h3>
+<p>A <strong>semantic ID</strong> is a short tuple of discrete codes representing an item. A content encoder first turns text, images or video into an <strong>embedding</strong>, a vector in which similar items tend to lie close together. A <strong>residual-quantized variational autoencoder (RQ-VAE)</strong> compresses this representation into codes (<a href="https://arxiv.org/abs/2203.01941">Lee et al., 2022</a>). The first <strong>codebook</strong>, a learned list of representative vectors, supplies the codeword nearest to the vector. The next codebook quantizes the <strong>residual</strong>, what remains after subtracting that codeword, and later levels refine the result. RQ-VAE trains its encoder, decoder and codebooks together. TIGER uses RQ-VAE semantic IDs for generative retrieval and reports better retrieval for items without previous interactions (<a href="https://arxiv.org/abs/2305.05065">Rajput et al., 2023</a>).</p>
+<p>In the toy store, Ad A could have the invented ID \((0,0)\), Ad D could have \((0,1)\), and Ad B could have \((1,0)\). The first code describes a coarse group, and the second distinguishes items within that group. Different items can receive identical codes, a <strong>collision</strong>; practical systems need a way to distinguish them, such as the extra differentiating token used by TIGER.</p>
+<p>Both the original OneRec and the <a href="https://arxiv.org/abs/2506.13695">OneRec Technical Report</a> use residual K-means, rather than RQ-VAE, to assign codes. Each codebook consists of cluster centers found directly on the residuals; the later report compares this with RQ-VAE and reports better reconstruction, codebook use and balance. That report first aligns multimodal video representations, built from captions, tags, speech and images, with collaborative signals showing which videos users interact with together. Its tokenizer then produces three coarse-to-fine codes per video. The report explains why OneRec generates these codes instead of one atomic identifier per video: the catalog is too large, and shared codes let the model transfer knowledge between similar items. A traditional flat item policy, by comparison, puts a separate softmax output on every item.</p>
+<p>Snap Research's open-source <a href="https://github.com/snap-research/GRID">GRID</a> framework provides a comparable modular pipeline: an LLM embeds item text, residual quantization such as RQ-KMeans, RQ-VAE or residual vector quantization produces hierarchical semantic IDs, and a Transformer generates recommendations (see the <a href="https://arxiv.org/abs/2507.22224">GRID paper</a>). LinkedIn uses semantic IDs differently: its <a href="https://arxiv.org/abs/2606.01396">Quantizing Intent</a> paper derives <em>user</em> codes from organic feed activity with residual finite scalar quantization and uses prefix embeddings of those codes as features for ads click prediction. It reports the largest gains for users with near-zero ad interaction history. Thus semantic IDs can be generated actions, as in OneRec, or features supplied to a ranker.</p>
+
+<h3>How OneRec generates a recommendation</h3>
+<p>The original OneRec is a Transformer <strong>encoder–decoder</strong>. The encoder reads the semantic IDs of the user's historical interactions. The decoder starts from a beginning token and generates codes <strong>autoregressively</strong>, choosing each code conditioned on the user's history and the codes already generated. Its decoder uses a sparse <strong>mixture of experts</strong>, activating only some expert networks for each token. The original model generates a whole <strong>session</strong>, a list of videos, by concatenating their codes. The later technical report describes a point-wise decoder that generates one target video's semantic ID: its causal self-attention reads earlier generated codes, and its cross-attention reads the encoded user history.</p>
+<p>For a generated item \(c=(c_1,\ldots,c_K)\), let \(h_k=(c_1,\ldots,c_{k-1})\) be the prefix before step \(k\). The chain rule gives</p>
+\[\log\pi_\theta(c\mid s)=\sum_{k=1}^{K}\log\pi_\theta(c_k\mid s,h_k).\]
+<p>Supervised training maximizes this sum for observed items, using next-token cross-entropy. A session adds the corresponding sums for all of its items. Each step is a softmax over a codebook, rather than over the entire catalog. When the customer likes Ad A, increasing the probability of its first code also affects other ads that begin with that code, such as Ad D. This sharing also affects negative updates, and increasing one particular second code makes its sibling codes under the same prefix relatively less likely.</p>
+
+<h3>From preference alignment to OneRec's ECPO</h3>
+<p>Imitating past interactions does not directly optimize what the user will prefer next. The original OneRec trains a reward model for sessions, generates several candidate sessions with beam search, and pairs the highest-reward session with the lowest-reward one. <strong>Direct preference optimization (DPO)</strong> then makes the preferred whole session more likely relative to the other session, comparing probabilities with the previous model. It repeats this process iteratively alongside next-token training. This original alignment method uses preference pairs; it is not PPO clipping.</p>
+<p>The later technical report instead uses online <em>on-policy</em> reinforcement learning. Its old policy generates a group of \(G\) items for the same user, and a reward model gives each item a learned <strong>preference score</strong>, or P-Score, combining personalized signals such as clicks, likes and watching. The reward system also has a format reward for generating codes that map to real items and industrial rewards for specific business needs. The advantage of each item is its reward relative to the other items generated for that user:</p>
+\[A_i=\frac{R_i-\operatorname{mean}(R_1,\ldots,R_G)}
+{\operatorname{std}(R_1,\ldots,R_G)}.\]
+<p>This <strong>group-relative advantage</strong> takes the place of the reward-minus-baseline advantage in our refund example. One advantage applies to the entire generated item.</p>
+<p>The product rule connects the item to its tokens. With \(r_k=\pi_\theta(c_k\mid s,h_k)/\pi_{\mathrm{old}}(c_k\mid s,h_k)\),</p>
+\[r(c)=\prod_{k=1}^{K}r_k
+=\exp\Big(\sum_{k=1}^{K}\log r_k\Big).\]
+<p>Equations (32)–(34) of the OneRec Technical Report write the ratio for the complete generated item \(o_i\), so one ratio and one advantage determine the clipped objective for that item. Standard PPO, or the corresponding GRPO formulation, then uses \(\min(rA,\operatorname{clip}(r,1-\varepsilon,1+\varepsilon)A)\). Another possible design clips each token separately and combines the token objectives. For example, if \(A=+2\), \(\varepsilon=0.2\), \(r_1=1.5\) and \(r_2=0.7\), the item ratio is \(1.05\). Item-level PPO gives \(2.1\) with gradients for both tokens, whereas summing separate token objectives gives \(2.4+1.4=3.8\), with no gradient from the first token. These are different objectives.</p>
+<p>OneRec modifies the item-level objective with <strong>ECPO (Early Clipped GRPO)</strong>. Standard PPO does not clip a negative-advantage sample when \(r\) is large: if the refund agent made a bad reply much more likely, PPO still applies the full corrective gradient, and the derivative \(rA\) with respect to \(\log\pi_\theta\) can become very large. The paper identifies this as a source of gradient explosion. ECPO replaces the old-policy denominator by the following value, where every policy probability is that of item \(o_i\) for user \(u\):</p>
+\[\pi'_{\mathrm{old}}=
+\max\left(\frac{\operatorname{sg}(\pi_\theta)}
+{1+\varepsilon+\delta},\;\pi_{\mathrm{old}}\right),
+\quad \delta&gt;0.\]
+<p>where \(\operatorname{sg}\) means <strong>stop-gradient</strong>: treat that value as a constant during backpropagation. The effective ratio is therefore \(r'=\pi_\theta(o_i\mid u)/\pi'_{\mathrm{old}}(o_i\mid u)=\min(r,1+\varepsilon+\delta)\) in its forward value. Because the denominator is detached, when the denominator is modified, \(r'\) still changes proportionally with \(\pi_\theta\). The report uses \(\delta=0.1\).</p>
+<p>Take \(\varepsilon=0.2\), \(\delta=0.1\) and the bad recommendation with \(A=-2\). At the actual ratio \(r=1.5\), PPO uses \(-3\), while ECPO uses \(1.3\times(-2)=-2.6\). Their derivatives with respect to \(\log\pi_\theta\) are \(-3\) and \(-2.6\), respectively. ECPO therefore reduces the corrective gradient but does not remove it. For a positive advantage with \(r=1.5\), both objectives equal \(2.4\) with zero gradient. Neither method forces the model's actual probability ratio back into the interval. With \(\delta=0.1\), ECPO allows a negative-advantage ratio to go slightly beyond \(1+\varepsilon\) before this adjustment begins.</p>
+<p>The report removes the KL loss because reinforcement learning and supervised fine-tuning are trained together, and the supervised loss stabilizes training. This differs from the PPO implementations discussed earlier, which monitor or penalize KL to limit drift.</p>
+
+<h3>From content feeds to ads</h3>
+<p>OneRec's main content setting is short video, where rewards reflect engagement such as watching, liking and collecting. In the store's single ad slot, the reward must also reflect <strong>advertiser value</strong>. A simplified cost-per-click value is predicted click-through rate times bid per click; multiplying by 1,000 gives the corresponding <strong>eCPM</strong>, expected revenue per thousand impressions. As in the store's advertising setup, an ad with fewer clicks can still be more valuable if its bid is higher. The store can also subtract penalties for hides or complaints and restrict generation to eligible ads, for example ads that meet targeting and frequency limits. These penalties and eligibility rules are illustrative business constraints for our store.</p>
+<p>Kuaishou's <a href="https://arxiv.org/abs/2602.22732">GR4AD</a> applies semantic-ID generation to advertising. Its <strong>UA-SID</strong> combines content and user-behavior signals, and replaces the final quantized level with a hash of business fields such as account and conversion type. Its supervised stage also predicts a discretized eCPM token after the ad's semantic ID. Its RL stage, <strong>RSPO</strong>, is a list-wise preference objective: it uses eCPM as reward and weights comparisons between ads according to ranking quality, approximating an NDCG-based objective. RSPO compares whole-ad probabilities with a reference policy when that reference is reliable. It does not use the PPO min-and-clip formula, so substituting an ad reward into PPO below is a teaching adaptation, not a description of RSPO.</p>
+<p><strong>Credit assignment</strong> asks which generated tokens deserve credit for the result. <a href="https://arxiv.org/abs/2610.38378">GR4AD-X</a> notes that one sequence-level reward can penalize a useful coarse prefix simply because a later token chose a poor ad. It assigns each prefix the mean reward of the sampled ads under that prefix, trains a value head for each level with RSPO, and uses those predicted values during beam search before reranking the completed ads. <a href="https://arxiv.org/abs/2612.35210">S2T-PO</a> distributes a page's long-term advantage across semantic ID tokens by measuring how a critic's value changes as successive tokens are revealed. It then clips each token separately using that token's conditional ratio and its own advantage, and adds a KL penalty toward the old policy. Its online evaluation deployed the trained policy as the generative retrieval model in Kuaishou's advertising pipeline, keeping the existing ranking and blending stages.</p>
+<p>For our store, suppose the generated running-shoe prefix has good average ad value, while the particular second code leads to an ad the customer hides. A prefix-level advantage for the first code could be positive, and the advantage for the second code negative. A token-level clipped objective would apply \(\min(r_k A_k,\operatorname{clip}(r_k,1-\varepsilon,1+\varepsilon)A_k)\) to each decision, with the sign of \(A_k\) determining which side is clipped. Changing the reward changes \(A\); it does not change the definition of \(r\), which still measures only how the policy's probabilities changed.</p>
+
+<h3>Check the OneRec extension</h3>
+<fieldset><legend><strong>Q5 — OneRec's ECPO.</strong> A generated semantic ID has \(A=-2\), actual ratio \(r=1.5\), \(\varepsilon=0.2\) and \(\delta=0.1\). What does ECPO do?</legend>
+<label><input type="radio" name="q5"> A. It removes the gradient completely and changes the actual ratio to 1.2.</label>
+<label><input type="radio" name="q5"> B. It uses an effective ratio of 1.3, giving objective \(-2.6\) and retaining a smaller corrective gradient.</label>
+<label><input type="radio" name="q5"> C. It uses the same objective and gradient as standard PPO at this point.</label>
+<details><summary>Check Q5</summary>
+<p><strong>B.</strong> ECPO raises the denominator with a detached value, limiting the effective ratio to \(1+0.2+0.1=1.3\). The derivative with respect to the item's log probability is \(1.3\times(-2)=-2.6\), compared with \(-3\) for standard PPO. The actual policy ratio remains 1.5 until the parameters are updated.</p>
+</details></fieldset>
+<fieldset><legend><strong>Q6 — Two levels of clipping.</strong> An ad has \(A=-2\) and \(\varepsilon=0.2\). Its token ratios are \(r_1=1.5\) and \(r_2=0.5\). Which description is correct?</legend>
+<label><input type="radio" name="q6"> A. The item ratio is \(2\), so the item-level objective gives every token a gradient.</label>
+<label><input type="radio" name="q6"> B. Both objectives treat both tokens exactly the same way.</label>
+<label><input type="radio" name="q6"> C. The item ratio is \(0.75\), and the item-level PPO objective gives no gradient; the token-level PPO objective still gives a gradient to the first token.</label>
+<details><summary>Check Q6</summary>
+<p><strong>C.</strong> The product is \(0.75\). With \(A=-2\), the item-level objective is \(\min(-1.5,\ -1.6)=-1.6\), which is flat. At token level, the first token moved in the wrong direction, so \(\min(-3,\ -2.4)=-3\) and its gradient lowers that token's probability. The second token gives \(\min(-1,\ -1.6)=-1.6\), so its gradient is zero.</p>
+</details></fieldset>
+</section>
+
+<section class="baseline-katex" id="semantic-id-coding"><h2>Optional advanced coding · PPO and ECPO for an ad bandit</h2>
+<p>Implement a tiny OneRec-style semantic-ID generator in PyTorch for one customer and one ad slot. The catalog has eight ads in four groups. The generator learns four logits for code 1 and, for each code 1, two logits for code 2; these replace OneRec's full encoder–decoder so that you can calculate every gradient yourself. A flat item softmax baseline is included for comparison. Ad D is the held-out trail-shoe ad: its code \((0,1)\) shares a prefix with Ad A's code \((0,0)\), and the controlled transfer test never trains on Ad D. Reward is based on expected ad value, predicted click-through rate times bid.</p>
+<p>Copy the starter into a file and run it with Python and PyTorch. Complete the six functions marked TODO. PPO <em>maximizes</em> its objective, so the loss is the negative objective. For the analytic gradient, use the fact that when a sample is not clipped, the derivative of its objective with respect to \(\log\pi_\theta\) is \(rA\), and otherwise it is zero. Then use the derivative of a softmax: for the chosen class, \(\partial\log\pi/\partial z_j=\mathbf{1}[j=\text{chosen}]-\pi_j\). Treat old log probabilities and advantages as fixed values. At an exact clipping boundary, this exercise keeps the gradient active. Compare your analytic gradient with autograd, and implement ECPO using the detached denominator described above.</p>
+<pre><code>import math
+import torch
+
+torch.set_default_dtype(torch.float64)
+
+# One customer, one ad slot. Ad D is held out and never shown during training.
+ITEMS = [
+    "Ad A: running shoes", "Ad D: new trail shoes",
+    "Ad B: kitchen knives", "Ad E: cutting boards",
+    "Ad C: phone game", "Ad F: board game",
+    "Ad G: coffee", "Ad H: tea",
+]
+CODES = [(c1, c2) for c1 in range(4) for c2 in range(2)]
+EPS = 0.2
+
+
+def make_policy(kind):
+    if kind == "flat":
+        return [torch.zeros(len(ITEMS), requires_grad=True)]
+    if kind == "semantic":
+        # logits[0]: choose code1; logits[1][c]: choose code2 given code1=c.
+        return [torch.zeros(4, requires_grad=True),
+                torch.zeros(4, 2, requires_grad=True)]
+    raise ValueError(kind)
+
+
+def log_probs(policy, kind, item):
+    """Flat item baseline: [log pi(item)]. Semantic: one log probability per code."""
+    # TODO: Return log-softmax values for the chosen item (flat baseline), or
+    #     one value for each of its two codes (semantic).
+    raise NotImplementedError
+
+
+def distribution(policy, kind):
+    with torch.no_grad():
+        return torch.stack([log_probs(policy, kind, i).sum().exp()
+                            for i in range(len(ITEMS))])
+
+
+def ppo_objective(ratio, advantage, eps=EPS):
+    # TODO: Compute the unclipped and clipped terms with a detached advantage;
+    #     return their elementwise minimum.
+    raise NotImplementedError
+
+
+def ppo_loss(policy, kind, item, old_log_prob, advantage, mode="item"):
+    """Loss and importance ratios for one logged impression."""
+    # TODO: For mode 'item', exponentiate the difference of summed log
+    #     probabilities. For mode 'token', form one ratio per token and sum
+    #     the token objectives. Return negative objective and the ratio.
+    raise NotImplementedError
+
+
+def analytic_gradient(policy, kind, item, old_log_prob, advantage, mode="item"):
+    """Derivative of the loss with respect to every policy parameter."""
+    # TODO: Choose the derivative with respect to each log probability: -r*A
+    #     if active, else 0. Multiply by the softmax Jacobian for each level
+    #     and return a list of parameter gradients.
+    raise NotImplementedError
+
+
+def sgd_step(policy, grads, lr):
+    with torch.no_grad():
+        for p, g in zip(policy, grads):
+            p -= lr * g
+
+
+def old_logs_for(policy, kind, item, ratios):
+    with torch.no_grad():
+        new = log_probs(policy, kind, item).detach()
+    return new - torch.log(torch.tensor(ratios, dtype=torch.float64))
+
+
+def ecpo_objective(policy, kind, item, old_log_prob, advantage,
+                   eps=EPS, delta=0.1):
+    """OneRec ECPO: modify the denominator using stop-gradient."""
+    # TODO: Compute the whole-item current and old probabilities. Set the
+    #     denominator to the maximum of old probability and detached current
+    #     probability divided by 1 + eps + delta. Return the PPO objective and
+    #     effective ratio.
+    raise NotImplementedError
+
+
+def group_advantages(rewards):
+    """Normalize rewards within a group generated for the same user."""
+    # TODO: Return detached rewards normalized by their group mean and
+    #     standard deviation; return zeros if the standard deviation is zero.
+    raise NotImplementedError
+
+
+def run_tests():
+    # 1. Four regions outside [0.8, 1.2], for both policies.
+    cases = [
+        (2.0, 1.5, 2.4, True),
+        (-2.0, 0.5, -1.6, True),
+        (-2.0, 1.5, -3.0, False),
+        (2.0, 0.5, 1.0, False),
+        (2.0, 1.1, 2.2, False),
+        (-2.0, 1.1, -2.2, False),
+    ]
+    for kind in ["flat", "semantic"]:
+        policy = make_policy(kind)
+        length = 1 if kind == "flat" else 2
+        for advantage, r, expected, flat in cases:
+            # Put the whole item-level change in the first token.
+            old = old_logs_for(policy, kind, 0, [r] + [1.0] * (length - 1))
+            loss, ratio = ppo_loss(policy, kind, 0, old, advantage)
+            assert math.isclose(ratio.item(), r, abs_tol=1e-9)
+            assert math.isclose(-loss.item(), expected, abs_tol=1e-9)
+            auto = torch.autograd.grad(loss, policy)
+            manual = analytic_gradient(policy, kind, 0, old, advantage)
+            for a, m in zip(auto, manual):
+                torch.testing.assert_close(a, m, atol=1e-9, rtol=1e-9)
+            norm = math.sqrt(sum(g.square().sum().item() for g in auto))
+            if flat:
+                assert norm &lt; 1e-12
+            else:
+                assert norm &gt; 1e-6
+                # A small descent step on the loss must move r as required.
+                saved = [p.detach().clone() for p in policy]
+                sgd_step(policy, auto, 0.001)
+                with torch.no_grad():
+                    after = ppo_loss(policy, kind, 0, old, advantage)[1].item()
+                    for p, value in zip(policy, saved):
+                        p.copy_(value)
+                assert (after - r) * advantage &gt; 0
+            print(f"{kind:8s} A={advantage:+.0f} r={r:.1f} "
+                  f"objective={-loss.item():+.2f} grad_norm={norm:.6f} "
+                  f"{'flat' if flat else 'active'}")
+
+    # 2. Both policies start with a uniform distribution over all eight items.
+    for kind in ["flat", "semantic"]:
+        probs = distribution(make_policy(kind), kind)
+        torch.testing.assert_close(probs, torch.full((len(ITEMS),), 1.0 / len(ITEMS)))
+
+    # 3. Item-level and token-level clipping can disagree.
+    policy = make_policy("semantic")
+    old = old_logs_for(policy, "semantic", 0, [1.5, 0.7])
+    item_loss, item_r = ppo_loss(policy, "semantic", 0, old, 2.0, "item")
+    tok_loss, tok_r = ppo_loss(policy, "semantic", 0, old, 2.0, "token")
+    assert math.isclose(item_r.item(), 1.05, abs_tol=1e-9)
+    assert math.isclose(-item_loss.item(), 2.1, abs_tol=1e-9)
+    assert math.isclose(-tok_loss.item(), 2.4 + 1.4, abs_tol=1e-9)
+    item_g = torch.autograd.grad(item_loss, policy)
+    tok_g = torch.autograd.grad(tok_loss, policy)
+    manual_tok = analytic_gradient(policy, "semantic", 0, old, 2.0, "token")
+    for a, m in zip(tok_g, manual_tok):
+        torch.testing.assert_close(a, m, atol=1e-9, rtol=1e-9)
+    assert item_g[0].abs().sum().item() &gt; 0
+    assert tok_g[0].abs().sum().item() &lt; 1e-12
+    assert tok_g[1].abs().sum().item() &gt; 0
+    print(f"split ratios: token ratios={tok_r[0].item():.2f}, "
+          f"{tok_r[1].item():.2f}; item ratio={item_r.item():.2f}")
+    print(f"item objective={-item_loss.item():.2f}; "
+          f"token objective sum={-tok_loss.item():.2f}; "
+          "token-level clipping stops only the first token")
+
+    # 4. At the start of an update, item and token objectives match REINFORCE.
+    for kind in ["flat", "semantic"]:
+        policy = make_policy(kind)
+        with torch.no_grad():
+            old = log_probs(policy, kind, 0).detach().clone()
+        reinforce = torch.autograd.grad(
+            -2.0 * log_probs(policy, kind, 0).sum(), policy)
+        for mode in ["item", "token"]:
+            loss, _ = ppo_loss(policy, kind, 0, old, 2.0, mode)
+            grads = torch.autograd.grad(loss, policy)
+            for a, b in zip(grads, reinforce):
+                torch.testing.assert_close(a, b, atol=1e-9, rtol=1e-9)
+
+    # 5. Controlled transfer test: a logged bandit batch with Ad A only.
+    # Expected ad value = pCTR * bid = 0.30 * 10 = 3; baseline = 1.
+    final = {}
+    for kind in ["flat", "semantic"]:
+        policy = make_policy(kind)
+        with torch.no_grad():
+            old = log_probs(policy, kind, 0).detach().clone()
+        reward, baseline = 0.30 * 10.0, 1.0
+        for _ in range(50):
+            grads = analytic_gradient(policy, kind, 0, old, reward - baseline)
+            sgd_step(policy, grads, 0.2)
+        final[kind] = distribution(policy, kind)
+        assert math.isclose(final[kind].sum().item(), 1.0, abs_tol=1e-9)
+        probs = final[kind].tolist()
+        print(f"{kind:8s} final: " + ", ".join(
+            f"{name.split(':')[0]}={prob:.4f}"
+            for name, prob in list(zip(ITEMS, probs))[:4]) + ", ...")
+
+    # Unseen Ad D gains probability through the shared semantic prefix.
+    initial = 1.0 / len(ITEMS)
+    assert final["semantic"][0] &gt; initial
+    assert final["semantic"][1] &gt; initial
+    assert final["flat"][1] &lt; initial
+    assert final["semantic"][2] &lt; initial
+
+    # 6. Compare OneRec ECPO with PPO on the whole generated semantic ID.
+    policy = make_policy("semantic")
+    pctr = [0.30, 0.20, 0.05, 0.10]
+    values = torch.tensor(pctr) * 10.0
+    group = group_advantages(values)
+    torch.testing.assert_close(group.mean(), torch.tensor(0.0))
+    torch.testing.assert_close(
+        group_advantages([1.0, 1.0]), torch.zeros(2))
+    print("ad values:", [round(x, 2) for x in values.tolist()],
+          "group advantages:", [round(x, 3) for x in group.tolist()])
+
+    for advantage, r, expected_ratio in [
+        (2.0, 1.5, 1.3),
+        (-2.0, 0.5, 0.5),
+        (-2.0, 1.25, 1.25),
+        (-2.0, 1.5, 1.3),
+        (-2.0, 3.0, 1.3),
+    ]:
+        z = log_probs(policy, "semantic", 0)
+        # Differentiate with respect to the complete item's log probability.
+        logp = torch.tensor(z.sum().item(), requires_grad=True)
+        old = old_logs_for(policy, "semantic", 0, [r, 1.0])
+        ppo_r = torch.exp(logp - old.sum())
+        adv = torch.tensor(advantage)
+        ppo = ppo_objective(ppo_r, adv)
+        ppo_grad = torch.autograd.grad(ppo, logp)[0]
+
+        ecpo, effective = ecpo_objective(policy, "semantic", 0, old, advantage)
+        assert math.isclose(effective.item(), expected_ratio, abs_tol=1e-9)
+
+        # Recover d(objective)/d(log item probability) from the first-code
+        # logit: changing two first-code choices gives a known direction.
+        actual = torch.autograd.grad(ecpo, policy)
+        item_logp = log_probs(policy, "semantic", 0).sum()
+        direction = torch.autograd.grad(item_logp, policy)
+        recovered = actual[0][0] / direction[0][0]
+        if advantage &gt; 0 or r &lt;= 1.3:
+            torch.testing.assert_close(ecpo.detach(), ppo.detach())
+            torch.testing.assert_close(recovered, ppo_grad)
+        else:
+            assert math.isclose(ecpo.item(), 1.3 * advantage, abs_tol=1e-9)
+            assert math.isclose(recovered.item(), 1.3 * advantage, abs_tol=1e-9)
+            assert recovered.item() &lt; 0
+        print(f"PPO/ECPO A={advantage:+.0f} r={r:.2f} "
+              f"PPO={ppo.item():+.2f} ECPO={ecpo.item():+.2f} "
+              f"dPPO/dlogp={ppo_grad.item():+.2f} "
+              f"dECPO/dlogp={recovered.item():+.2f}")
+
+    # 7. Run an actual sampled bandit for each policy, over two fresh batches.
+    # Reward is expected ad value (pCTR * bid), less a penalty for hides.
+    click_rate = [0.8, 0.7, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3]
+    for kind in ["flat", "semantic"]:
+        policy = make_policy(kind)
+        rng = torch.Generator().manual_seed(0)
+        bids = [5.0, 5.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0]
+        for batch in range(2):
+            sampled = torch.multinomial(
+                distribution(policy, kind), 16, replacement=True, generator=rng
+            ).tolist()
+            logged = []
+            with torch.no_grad():
+                for item in sampled:
+                    hidden = torch.rand((), generator=rng).item() &lt; 0.05
+                    reward = click_rate[item] * bids[item] - (0.5 if hidden else 0.0)
+                    old = log_probs(policy, kind, item).detach().clone()
+                    logged.append((item, old, reward - 1.0))
+            for _ in range(5):
+                total = [torch.zeros_like(p) for p in policy]
+                for item, old, advantage in logged:
+                    loss, _ = ppo_loss(policy, kind, item, old, advantage)
+                    auto = torch.autograd.grad(loss, policy)
+                    manual = analytic_gradient(
+                        policy, kind, item, old, advantage)
+                    for k in range(len(policy)):
+                        torch.testing.assert_close(
+                            auto[k], manual[k], atol=1e-9, rtol=1e-9)
+                        total[k] += manual[k] / len(logged)
+                sgd_step(policy, total, 0.2)
+        probs = distribution(policy, kind)
+        assert torch.isfinite(probs).all()
+        assert math.isclose(probs.sum().item(), 1.0, abs_tol=1e-9)
+        print(f"{kind:8s} sampled bandit: P(Ad A)+P(Ad D)="
+              f"{(probs[0] + probs[1]).item():.4f}")
+    print("All tests passed.")
+
+
+if __name__ == "__main__":
+    run_tests()</code></pre>
+<details><summary>Reference solution — open after trying the exercise</summary>
+<p>The following is a complete standalone file that replaces the starter. In the controlled test, increasing Ad A's second code competes with Ad D's second code, but increasing their shared first code more than offsets that competition, so Ad D gains probability.</p>
+<pre><code>import math
+import torch
+
+torch.set_default_dtype(torch.float64)
+
+# One customer, one ad slot. Ad D is held out and never shown during training.
+ITEMS = [
+    "Ad A: running shoes", "Ad D: new trail shoes",
+    "Ad B: kitchen knives", "Ad E: cutting boards",
+    "Ad C: phone game", "Ad F: board game",
+    "Ad G: coffee", "Ad H: tea",
+]
+CODES = [(c1, c2) for c1 in range(4) for c2 in range(2)]
+EPS = 0.2
+
+
+def make_policy(kind):
+    if kind == "flat":
+        return [torch.zeros(len(ITEMS), requires_grad=True)]
+    if kind == "semantic":
+        # logits[0]: choose code1; logits[1][c]: choose code2 given code1=c.
+        return [torch.zeros(4, requires_grad=True),
+                torch.zeros(4, 2, requires_grad=True)]
+    raise ValueError(kind)
+
+
+def log_probs(policy, kind, item):
+    """Flat item baseline: [log pi(item)]. Semantic: one log probability per code."""
+    if kind == "flat":
+        return torch.log_softmax(policy[0], dim=-1)[item].reshape(1)
+    c1, c2 = CODES[item]
+    return torch.stack([
+        torch.log_softmax(policy[0], dim=-1)[c1],
+        torch.log_softmax(policy[1][c1], dim=-1)[c2],
+    ])
+
+
+def distribution(policy, kind):
+    with torch.no_grad():
+        return torch.stack([log_probs(policy, kind, i).sum().exp()
+                            for i in range(len(ITEMS))])
+
+
+def ppo_objective(ratio, advantage, eps=EPS):
+    advantage = advantage.detach()
+    unclipped = ratio * advantage
+    clipped = torch.clamp(ratio, 1.0 - eps, 1.0 + eps) * advantage
+    return torch.minimum(unclipped, clipped)
+
+
+def ppo_loss(policy, kind, item, old_log_prob, advantage, mode="item"):
+    """Loss and importance ratios for one logged impression."""
+    new = log_probs(policy, kind, item)
+    old = old_log_prob.detach()
+    adv = torch.as_tensor(advantage, dtype=new.dtype).detach()
+    if mode == "item":
+        ratio = torch.exp(new.sum() - old.sum())
+        objective = ppo_objective(ratio, adv)
+    elif mode == "token":
+        ratio = torch.exp(new - old)
+        # Use a sum so that, at ratio 1, the gradient matches REINFORCE.
+        objective = ppo_objective(ratio, adv).sum()
+    else:
+        raise ValueError(mode)
+    return -objective, ratio
+
+
+def analytic_gradient(policy, kind, item, old_log_prob, advantage, mode="item"):
+    """Derivative of the loss with respect to every policy parameter."""
+    with torch.no_grad():
+        new = log_probs(policy, kind, item)
+        old = old_log_prob.detach()
+        if mode == "item":
+            ratio = torch.exp(new.sum() - old.sum())
+            flat = ((advantage &gt; 0 and ratio &gt; 1 + EPS)
+                    or (advantage &lt; 0 and ratio &lt; 1 - EPS))
+            weight = 0.0 if flat else -ratio.item() * advantage
+            dlog = torch.full_like(new, weight)
+        elif mode == "token":
+            ratio = torch.exp(new - old)
+            dlog = torch.zeros_like(new)
+            for k in range(len(new)):
+                rk = ratio[k].item()
+                flat = ((advantage &gt; 0 and rk &gt; 1 + EPS)
+                        or (advantage &lt; 0 and rk &lt; 1 - EPS))
+                dlog[k] = 0.0 if flat else -rk * advantage
+        else:
+            raise ValueError(mode)
+
+        grads = [torch.zeros_like(p) for p in policy]
+        if kind == "flat":
+            grads[0] = -torch.softmax(policy[0], dim=-1)
+            grads[0][item] += 1.0
+            grads[0] *= dlog[0]
+        else:
+            c1, c2 = CODES[item]
+            grads[0] = -torch.softmax(policy[0], dim=-1)
+            grads[0][c1] += 1.0
+            grads[0] *= dlog[0]
+            grads[1][c1] = -torch.softmax(policy[1][c1], dim=-1)
+            grads[1][c1, c2] += 1.0
+            grads[1][c1] *= dlog[1]
+        return grads
+
+
+def sgd_step(policy, grads, lr):
+    with torch.no_grad():
+        for p, g in zip(policy, grads):
+            p -= lr * g
+
+
+def old_logs_for(policy, kind, item, ratios):
+    with torch.no_grad():
+        new = log_probs(policy, kind, item).detach()
+    return new - torch.log(torch.tensor(ratios, dtype=torch.float64))
+
+
+def ecpo_objective(policy, kind, item, old_log_prob, advantage,
+                   eps=EPS, delta=0.1):
+    """OneRec ECPO: modify the denominator using stop-gradient."""
+    current = log_probs(policy, kind, item).sum().exp()
+    old_prob = old_log_prob.detach().sum().exp()
+    denominator = torch.maximum(
+        current.detach() / (1.0 + eps + delta), old_prob)
+    ratio = current / denominator
+    adv = torch.as_tensor(advantage, dtype=current.dtype).detach()
+    return ppo_objective(ratio, adv, eps), ratio
+
+
+def group_advantages(rewards):
+    """Normalize rewards within a group generated for the same user."""
+    rewards = torch.as_tensor(rewards, dtype=torch.float64).detach()
+    std = rewards.std(unbiased=False)
+    if std.item() == 0.0:
+        return torch.zeros_like(rewards)
+    return (rewards - rewards.mean()) / std
+
+
+def run_tests():
+    # 1. Four regions outside [0.8, 1.2], for both policies.
+    cases = [
+        (2.0, 1.5, 2.4, True),
+        (-2.0, 0.5, -1.6, True),
+        (-2.0, 1.5, -3.0, False),
+        (2.0, 0.5, 1.0, False),
+        (2.0, 1.1, 2.2, False),
+        (-2.0, 1.1, -2.2, False),
+    ]
+    for kind in ["flat", "semantic"]:
+        policy = make_policy(kind)
+        length = 1 if kind == "flat" else 2
+        for advantage, r, expected, flat in cases:
+            # Put the whole item-level change in the first token.
+            old = old_logs_for(policy, kind, 0, [r] + [1.0] * (length - 1))
+            loss, ratio = ppo_loss(policy, kind, 0, old, advantage)
+            assert math.isclose(ratio.item(), r, abs_tol=1e-9)
+            assert math.isclose(-loss.item(), expected, abs_tol=1e-9)
+            auto = torch.autograd.grad(loss, policy)
+            manual = analytic_gradient(policy, kind, 0, old, advantage)
+            for a, m in zip(auto, manual):
+                torch.testing.assert_close(a, m, atol=1e-9, rtol=1e-9)
+            norm = math.sqrt(sum(g.square().sum().item() for g in auto))
+            if flat:
+                assert norm &lt; 1e-12
+            else:
+                assert norm &gt; 1e-6
+                # A small descent step on the loss must move r as required.
+                saved = [p.detach().clone() for p in policy]
+                sgd_step(policy, auto, 0.001)
+                with torch.no_grad():
+                    after = ppo_loss(policy, kind, 0, old, advantage)[1].item()
+                    for p, value in zip(policy, saved):
+                        p.copy_(value)
+                assert (after - r) * advantage &gt; 0
+            print(f"{kind:8s} A={advantage:+.0f} r={r:.1f} "
+                  f"objective={-loss.item():+.2f} grad_norm={norm:.6f} "
+                  f"{'flat' if flat else 'active'}")
+
+    # 2. Both policies start with a uniform distribution over all eight items.
+    for kind in ["flat", "semantic"]:
+        probs = distribution(make_policy(kind), kind)
+        torch.testing.assert_close(probs, torch.full((len(ITEMS),), 1.0 / len(ITEMS)))
+
+    # 3. Item-level and token-level clipping can disagree.
+    policy = make_policy("semantic")
+    old = old_logs_for(policy, "semantic", 0, [1.5, 0.7])
+    item_loss, item_r = ppo_loss(policy, "semantic", 0, old, 2.0, "item")
+    tok_loss, tok_r = ppo_loss(policy, "semantic", 0, old, 2.0, "token")
+    assert math.isclose(item_r.item(), 1.05, abs_tol=1e-9)
+    assert math.isclose(-item_loss.item(), 2.1, abs_tol=1e-9)
+    assert math.isclose(-tok_loss.item(), 2.4 + 1.4, abs_tol=1e-9)
+    item_g = torch.autograd.grad(item_loss, policy)
+    tok_g = torch.autograd.grad(tok_loss, policy)
+    manual_tok = analytic_gradient(policy, "semantic", 0, old, 2.0, "token")
+    for a, m in zip(tok_g, manual_tok):
+        torch.testing.assert_close(a, m, atol=1e-9, rtol=1e-9)
+    assert item_g[0].abs().sum().item() &gt; 0
+    assert tok_g[0].abs().sum().item() &lt; 1e-12
+    assert tok_g[1].abs().sum().item() &gt; 0
+    print(f"split ratios: token ratios={tok_r[0].item():.2f}, "
+          f"{tok_r[1].item():.2f}; item ratio={item_r.item():.2f}")
+    print(f"item objective={-item_loss.item():.2f}; "
+          f"token objective sum={-tok_loss.item():.2f}; "
+          "token-level clipping stops only the first token")
+
+    # 4. At the start of an update, item and token objectives match REINFORCE.
+    for kind in ["flat", "semantic"]:
+        policy = make_policy(kind)
+        with torch.no_grad():
+            old = log_probs(policy, kind, 0).detach().clone()
+        reinforce = torch.autograd.grad(
+            -2.0 * log_probs(policy, kind, 0).sum(), policy)
+        for mode in ["item", "token"]:
+            loss, _ = ppo_loss(policy, kind, 0, old, 2.0, mode)
+            grads = torch.autograd.grad(loss, policy)
+            for a, b in zip(grads, reinforce):
+                torch.testing.assert_close(a, b, atol=1e-9, rtol=1e-9)
+
+    # 5. Controlled transfer test: a logged bandit batch with Ad A only.
+    # Expected ad value = pCTR * bid = 0.30 * 10 = 3; baseline = 1.
+    final = {}
+    for kind in ["flat", "semantic"]:
+        policy = make_policy(kind)
+        with torch.no_grad():
+            old = log_probs(policy, kind, 0).detach().clone()
+        reward, baseline = 0.30 * 10.0, 1.0
+        for _ in range(50):
+            grads = analytic_gradient(policy, kind, 0, old, reward - baseline)
+            sgd_step(policy, grads, 0.2)
+        final[kind] = distribution(policy, kind)
+        assert math.isclose(final[kind].sum().item(), 1.0, abs_tol=1e-9)
+        probs = final[kind].tolist()
+        print(f"{kind:8s} final: " + ", ".join(
+            f"{name.split(':')[0]}={prob:.4f}"
+            for name, prob in list(zip(ITEMS, probs))[:4]) + ", ...")
+
+    # Unseen Ad D gains probability through the shared semantic prefix.
+    initial = 1.0 / len(ITEMS)
+    assert final["semantic"][0] &gt; initial
+    assert final["semantic"][1] &gt; initial
+    assert final["flat"][1] &lt; initial
+    assert final["semantic"][2] &lt; initial
+
+    # 6. Compare OneRec ECPO with PPO on the whole generated semantic ID.
+    policy = make_policy("semantic")
+    pctr = [0.30, 0.20, 0.05, 0.10]
+    values = torch.tensor(pctr) * 10.0
+    group = group_advantages(values)
+    torch.testing.assert_close(group.mean(), torch.tensor(0.0))
+    torch.testing.assert_close(
+        group_advantages([1.0, 1.0]), torch.zeros(2))
+    print("ad values:", [round(x, 2) for x in values.tolist()],
+          "group advantages:", [round(x, 3) for x in group.tolist()])
+
+    for advantage, r, expected_ratio in [
+        (2.0, 1.5, 1.3),
+        (-2.0, 0.5, 0.5),
+        (-2.0, 1.25, 1.25),
+        (-2.0, 1.5, 1.3),
+        (-2.0, 3.0, 1.3),
+    ]:
+        z = log_probs(policy, "semantic", 0)
+        # Differentiate with respect to the complete item's log probability.
+        logp = torch.tensor(z.sum().item(), requires_grad=True)
+        old = old_logs_for(policy, "semantic", 0, [r, 1.0])
+        ppo_r = torch.exp(logp - old.sum())
+        adv = torch.tensor(advantage)
+        ppo = ppo_objective(ppo_r, adv)
+        ppo_grad = torch.autograd.grad(ppo, logp)[0]
+
+        ecpo, effective = ecpo_objective(policy, "semantic", 0, old, advantage)
+        assert math.isclose(effective.item(), expected_ratio, abs_tol=1e-9)
+
+        # Recover d(objective)/d(log item probability) from the first-code
+        # logit: changing two first-code choices gives a known direction.
+        actual = torch.autograd.grad(ecpo, policy)
+        item_logp = log_probs(policy, "semantic", 0).sum()
+        direction = torch.autograd.grad(item_logp, policy)
+        recovered = actual[0][0] / direction[0][0]
+        if advantage &gt; 0 or r &lt;= 1.3:
+            torch.testing.assert_close(ecpo.detach(), ppo.detach())
+            torch.testing.assert_close(recovered, ppo_grad)
+        else:
+            assert math.isclose(ecpo.item(), 1.3 * advantage, abs_tol=1e-9)
+            assert math.isclose(recovered.item(), 1.3 * advantage, abs_tol=1e-9)
+            assert recovered.item() &lt; 0
+        print(f"PPO/ECPO A={advantage:+.0f} r={r:.2f} "
+              f"PPO={ppo.item():+.2f} ECPO={ecpo.item():+.2f} "
+              f"dPPO/dlogp={ppo_grad.item():+.2f} "
+              f"dECPO/dlogp={recovered.item():+.2f}")
+
+    # 7. Run an actual sampled bandit for each policy, over two fresh batches.
+    # Reward is expected ad value (pCTR * bid), less a penalty for hides.
+    click_rate = [0.8, 0.7, 0.3, 0.3, 0.3, 0.3, 0.3, 0.3]
+    for kind in ["flat", "semantic"]:
+        policy = make_policy(kind)
+        rng = torch.Generator().manual_seed(0)
+        bids = [5.0, 5.0, 2.0, 2.0, 2.0, 2.0, 2.0, 2.0]
+        for batch in range(2):
+            sampled = torch.multinomial(
+                distribution(policy, kind), 16, replacement=True, generator=rng
+            ).tolist()
+            logged = []
+            with torch.no_grad():
+                for item in sampled:
+                    hidden = torch.rand((), generator=rng).item() &lt; 0.05
+                    reward = click_rate[item] * bids[item] - (0.5 if hidden else 0.0)
+                    old = log_probs(policy, kind, item).detach().clone()
+                    logged.append((item, old, reward - 1.0))
+            for _ in range(5):
+                total = [torch.zeros_like(p) for p in policy]
+                for item, old, advantage in logged:
+                    loss, _ = ppo_loss(policy, kind, item, old, advantage)
+                    auto = torch.autograd.grad(loss, policy)
+                    manual = analytic_gradient(
+                        policy, kind, item, old, advantage)
+                    for k in range(len(policy)):
+                        torch.testing.assert_close(
+                            auto[k], manual[k], atol=1e-9, rtol=1e-9)
+                        total[k] += manual[k] / len(logged)
+                sgd_step(policy, total, 0.2)
+        probs = distribution(policy, kind)
+        assert torch.isfinite(probs).all()
+        assert math.isclose(probs.sum().item(), 1.0, abs_tol=1e-9)
+        print(f"{kind:8s} sampled bandit: P(Ad A)+P(Ad D)="
+              f"{(probs[0] + probs[1]).item():.4f}")
+    print("All tests passed.")
+
+
+if __name__ == "__main__":
+    run_tests()</code></pre>
 </details>
 </section>
 
