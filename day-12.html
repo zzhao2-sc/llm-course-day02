@@ -38,6 +38,8 @@ document.addEventListener("DOMContentLoaded", function () {
 </style>
 </head><body><main><nav><a href="day-11.html">Day 11</a><a href="index.html">Course home</a><a href="day-13.html">Day 13</a></nav><h1>Day 12: PPO: Probability Ratio, Clipping and KL</h1>
 <p><strong>45-minute target · for two learners.</strong> Take turns as interviewer and engineer. Explain your reasoning in English. Work at your own pace. Think first; explanations stay collapsed until you open them. <strong>Core 45-minute path:</strong> recap, the roles of the models, the ratio and the clipped objective, the negative-advantage example, the hands-on table, and the basic review question. The multiple-choice questions, the discussion questions and the optional coding practice can be a second session.</p>
+<p class="callout baseline-katex" id="importance-sampling-companion"><strong>Companion page:</strong> <a href="day-12-importance-sampling.html">Importance sampling, the ratio gradient and the PPO loop</a>. It derives why \(\mathbb{E}_{\pi_\theta}[A]=\mathbb{E}_{\pi_{\mathrm{old}}}[rA]\), explains where \(\log\pi_\theta\) went in the ratio form, why the advantage \(A\) is held fixed, surveys designs that keep an expectation or a scale unchanged, and walks through the full PPO loop, with a coding exercise where you write that loop yourself.</p>
+
 <section><h2>0–5 min · Recall the essential concepts</h2>
 <p><strong>From Day 11:</strong> a policy-gradient step uses the advantage A = G − b times ∇log π(a|s). A baseline lowers the variance as long as it does not depend on the sampled action. Today adds what makes this practical for language models: reusing each batch of samples for several steps while discouraging the policy from moving too far.</p>
 <p><strong>The running example for this lesson: one PPO update of the refund agent.</strong> The agent writes replies to timeout prompts, a checker or reward model scores them, and we update the model so that good replies, such as “status unknown, checking K1”, become more likely.</p>
@@ -78,6 +80,16 @@ document.addEventListener("DOMContentLoaded", function () {
 <td data-label="Outside on the wrong side">\(r&gt;1+\varepsilon\): <strong>unclipped term</strong><br>\(A=-2,\ r=1.5\)<br>\(\min(-3,\ -2.4)=-3\)<br>Gradient lowers \(r\)</td></tr>
 </tbody>
 </table>
+</div>
+
+<div class="callout baseline-katex" id="clip-zero-gradient">
+<p><strong>When does clipping zero the gradient?</strong> With \(\varepsilon=0.2\), the range is \([0.8,\ 1.2]\), and a sample loses its gradient in only two cases:</p>
+<ol>
+<li>\(A&gt;0\) and \(r&gt;1.2\): a good reply whose probability ratio is already above the upper edge. The minimum picks the clipped term, so this sample's term becomes the constant \((1+\varepsilon)A=2.4\) for \(A=+2\).</li>
+<li>\(A&lt;0\) and \(r&lt;0.8\): a bad reply whose probability ratio is already below the lower edge. The term becomes the constant \((1-\varepsilon)A=-1.6\) for \(A=-2\).</li>
+</ol>
+<p>In both cases the whole term is replaced by a constant that does not depend on \(\theta\), so its derivative is zero and the sample's gradient vanishes. Clipping does not cut off only the part of \(r\) beyond the edge and leave the rest contributing a gradient.</p>
+<p>The wrong direction is never clipped. For \(A=-2\) and \(r=1.5\), the unclipped term is \(1.5\times(-2)=-3\) and the clipped term is \(1.2\times(-2)=-2.4\), so \(\min(-3,\ -2.4)=-3\): the unclipped term wins and the full gradient pulls \(r\) back down. Inside the range the gradient is \(A\nabla_\theta r\).</p>
 </div>
 
 <p><strong>Read with a question in mind:</strong> under what assumption does clipping keep the update small? Clipping only zeroes the gradient for samples that are already outside the range. It cannot stop a single optimizer step that starts inside the range and overshoots it. Updates therefore stay small only if the learning rate is small and each batch is reused for few epochs or minibatch steps. Then \(r\) drifts gradually away from 1, and a sample that passes the boundary in the favoured direction stops contributing before it goes much farther. A large advantage or a large learning rate can push \(r\) well past \(1\pm\varepsilon\) in one step, and many epochs can accumulate a large drift; other samples in the batch can also move a reply's probability through shared parameters.</p>
@@ -198,6 +210,7 @@ document.addEventListener("DOMContentLoaded", function () {
 </details>
 
 <h3>Optional coding practice</h3>
+<p class="baseline-katex"><strong>Loop exercise:</strong> to write the whole PPO loop yourself (rollouts with stored old log-probabilities, frozen advantages, the clipped ratio gradient, \(K\) epochs of minibatches and the \(\pi_{\mathrm{old}}\) snapshot), use the companion page <a href="day-12-importance-sampling.html#ppo-loop-exercise">Importance sampling, the ratio gradient and the PPO loop</a>. Starter: <a href="day12_ppo_loop_practice.py" download>day12_ppo_loop_practice.py</a> · <a href="day12-ppo-loop-practice.zip" download>Download ZIP</a>.</p>
 <p><strong>Scope:</strong> plain Python over lists of ratios, advantages and log-probabilities; no model. Implement the clipped objective, the <strong>clip fraction</strong> (the share of samples whose objective is flat), and an approximate KL divergence between the old and new policy from sampled log-probabilities.</p>
 <pre>def clipped_objective(r, adv, eps=0.2):
     # min(r * adv, clip(r, 1 - eps, 1 + eps) * adv)
