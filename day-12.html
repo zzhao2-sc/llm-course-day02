@@ -256,25 +256,58 @@ document.addEventListener("DOMContentLoaded", function () {
 <li><strong>Reuse for \(K\) epochs.</strong> For each epoch, shuffle the batch and split it into minibatches. For each minibatch: recompute \(\log\pi_\theta\), form \(r=\exp(\log\pi_\theta-\log\pi_{\mathrm{old}})\), compute the clipped surrogate loss, add the value loss and optionally subtract an entropy bonus, then take one optimizer step. Optionally stop the epochs early if the approximate KL from \(\pi_{\mathrm{old}}\) grows past a target.</li>
 <li><strong>Refresh.</strong> Go back to step 1 with the updated \(\pi_\theta\) as the new \(\pi_{\mathrm{old}}\), and sample a fresh batch.</li>
 </ol>
-<pre>initialize policy pi_theta, critic V
-repeat for each iteration:
-    pi_old &lt;- copy(pi_theta)                       # snapshot
-    batch  &lt;- sample prompts, generate replies with pi_old
-    store  old_logp = log pi_old(a_t | s_t)        # stored once
-    rewards    &lt;- checker or reward model
-    values     &lt;- V(s_t)
-    advantages &lt;- GAE(rewards, values)             # frozen
-    returns    &lt;- advantages + values              # frozen
-    for epoch in 1..K:
-        for minibatch in shuffle_and_split(batch):
-            new_logp = log pi_theta(a_t | s_t)     # recomputed every step
-            r        = exp(new_logp - old_logp)
-            L_policy = -mean(min(r * A, clip(r, 1-eps, 1+eps) * A))
-            L_value  = mean((V(s_t) - returns)^2)
-            loss     = L_policy + c_v * L_value - c_e * entropy
-            optimizer step on theta (and critic)
-        if approx_kl(pi_old, pi_theta) &gt; target_kl: break
-    # next iteration takes a new snapshot</pre>
+<figure class="algo" id="alg-ppo-clip" aria-labelledby="alg-ppo-clip-cap">
+<style>
+figure.algo{margin:16px 0;border:1px solid #cbd5e1;border-radius:10px;background:#fbfdff;overflow:hidden}
+figure.algo>figcaption{padding:8px 12px;background:#eef3fa;border-bottom:1px solid #cbd5e1;font-size:16px;line-height:1.4}
+figure.algo ol.algo-lines{list-style:none;margin:0;padding:8px 6px;counter-reset:algoline}
+figure.algo ol.algo-lines>li{counter-increment:algoline;display:grid;grid-template-columns:1.9em minmax(0,1fr);column-gap:6px;align-items:baseline;padding:3px 0;line-height:1.6}
+figure.algo ol.algo-lines>li::before{content:counter(algoline) ":";text-align:right;color:#64748b;font-size:.82em;font-variant-numeric:tabular-nums}
+figure.algo .algo-body{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:14px;row-gap:0;min-width:0}
+figure.algo .algo-stmt{flex:1 1 auto;min-width:0;padding-left:calc(var(--d,0)*1.3em);overflow-wrap:anywhere}
+figure.algo .algo-cmt{margin-left:auto;max-width:100%;color:#52627a;font-size:.88em;font-style:italic;white-space:normal;text-align:right}
+figure.algo .algo-kw{font-weight:700;color:#123f85}
+figure.algo .algo-where,figure.algo .algo-note{margin:0;padding:8px 12px;border-top:1px solid #e2e8f0;font-size:15px;line-height:1.6}
+figure.algo .algo-where{background:#f8fafc}
+figure.algo .katex{font-size:1.06em}
+@media(max-width:640px){
+figure.algo{margin-left:-10px;margin-right:-10px}
+figure.algo ol.algo-lines{padding:6px 4px}
+figure.algo ol.algo-lines>li{grid-template-columns:1.5em minmax(0,1fr);column-gap:4px;font-size:15px}
+figure.algo .algo-stmt{padding-left:calc(var(--d,0)*.8em)}
+figure.algo .algo-where,figure.algo .algo-note{padding:8px 10px;font-size:14px}
+}
+</style>
+<figcaption id="alg-ppo-clip-cap"><strong>Algorithm 1: PPO-Clip</strong> (Schulman et al., 2017, Algorithm 1, written for the refund agent's reply tokens)</figcaption>
+<ol class="algo-lines">
+<li><div class="algo-body"><span class="algo-stmt"><span class="algo-kw">initialize</span> policy \(\pi_\theta\) and critic \(V\)</span></div></li>
+<li><div class="algo-body"><span class="algo-stmt"><span class="algo-kw">for</span> iteration \(=1,2,\dots\) <span class="algo-kw">do</span></span></div></li>
+<li style="--d:1"><div class="algo-body"><span class="algo-stmt">\(\pi_{\mathrm{old}}\leftarrow\pi_\theta\)</span><span class="algo-cmt">&#9655; snapshot</span></div></li>
+<li style="--d:1"><div class="algo-body"><span class="algo-stmt">sample a batch of prompts and generate replies \(a_{1:T}\) with \(\pi_{\mathrm{old}}\)</span></div></li>
+<li style="--d:1"><div class="algo-body"><span class="algo-stmt">store \(\log\pi_{\mathrm{old}}(a_t\mid s_t)\) for every reply token \(t\)</span><span class="algo-cmt">&#9655; stored once</span></div></li>
+<li style="--d:1"><div class="algo-body"><span class="algo-stmt">rewards \(R_t\leftarrow\) checker or reward model</span></div></li>
+<li style="--d:1"><div class="algo-body"><span class="algo-stmt">values \(\leftarrow V(s_t)\)</span></div></li>
+<li style="--d:1"><div class="algo-body"><span class="algo-stmt">\(\delta_t=R_t+\gamma V(s_{t+1})-V(s_t)\)</span></div></li>
+<li style="--d:1"><div class="algo-body"><span class="algo-stmt">\(\hat A_t=\sum_{l\ge 0}(\gamma\lambda)^l\,\delta_{t+l}\)</span><span class="algo-cmt">&#9655; frozen</span></div></li>
+<li style="--d:1"><div class="algo-body"><span class="algo-stmt">returns \(\hat V_t^{\,\mathrm{targ}}=\hat A_t+V(s_t)\)</span><span class="algo-cmt">&#9655; frozen</span></div></li>
+<li style="--d:1"><div class="algo-body"><span class="algo-stmt"><span class="algo-kw">for</span> epoch \(=1,\dots,K\) <span class="algo-kw">do</span></span></div></li>
+<li style="--d:2"><div class="algo-body"><span class="algo-stmt"><span class="algo-kw">for</span> minibatch in shuffle_and_split(batch) <span class="algo-kw">do</span></span></div></li>
+<li style="--d:3"><div class="algo-body"><span class="algo-stmt">recompute \(\log\pi_\theta(a_t\mid s_t)\)</span><span class="algo-cmt">&#9655; recomputed every step</span></div></li>
+<li style="--d:3"><div class="algo-body"><span class="algo-stmt">\(r_t(\theta)=\exp\!\big(\log\pi_\theta(a_t\mid s_t)-\log\pi_{\mathrm{old}}(a_t\mid s_t)\big)\)</span></div></li>
+<li style="--d:3"><div class="algo-body"><span class="algo-stmt">\(L^{\mathrm{CLIP}}=-\hat{\mathbb{E}}_t\big[\min\big(r_t(\theta)\hat A_t,\)</span></div></li>
+<li style="--d:3"><div class="algo-body"><span class="algo-stmt" style="padding-left:calc(var(--d,0)*1.3em + 2.2em)">\(\operatorname{clip}\big(r_t(\theta),1-\epsilon,1+\epsilon\big)\hat A_t\big)\big]\)</span></div></li>
+<li style="--d:3"><div class="algo-body"><span class="algo-stmt">\(L^{V}=\hat{\mathbb{E}}_t\big[(V(s_t)-\hat V_t^{\,\mathrm{targ}})^2\big]\)</span></div></li>
+<li style="--d:3"><div class="algo-body"><span class="algo-stmt">\(L=L^{\mathrm{CLIP}}+c_v L^{V}-c_e\,\hat{\mathbb{E}}_t\big[\mathcal{H}[\pi_\theta](s_t)\big]\)</span></div></li>
+<li style="--d:3"><div class="algo-body"><span class="algo-stmt">gradient step on \(\theta\) and the critic to <em>minimize</em> \(L\)</span></div></li>
+<li style="--d:2"><div class="algo-body"><span class="algo-stmt"><span class="algo-kw">end for</span></span></div></li>
+<li style="--d:2"><div class="algo-body"><span class="algo-stmt"><span class="algo-kw">if</span> \(\widehat{\mathrm{KL}}(\pi_{\mathrm{old}},\pi_\theta)&gt;d_{\mathrm{targ}}\) <span class="algo-kw">then break</span></span><span class="algo-cmt">&#9655; optional early stop</span></div></li>
+<li style="--d:1"><div class="algo-body"><span class="algo-stmt"><span class="algo-kw">end for</span></span></div></li>
+<li><div class="algo-body"><span class="algo-stmt"><span class="algo-kw">end for</span></span></div></li>
+</ol>
+<p class="algo-where"><strong>Where:</strong> \(\pi_\theta\) is the policy being trained and \(\pi_{\mathrm{old}}\) the snapshot that generated the batch; \(s_t\) is the prompt plus the reply tokens before position \(t\), and \(a_t\) the token sampled there; \(R_t\) is the reward (the papers write it \(r_t\); here \(r_t(\theta)\) is kept for the probability ratio \(r_t(\theta)=\pi_\theta(a_t\mid s_t)/\pi_{\mathrm{old}}(a_t\mid s_t)\)); \(V\) is the critic; \(\gamma\in[0,1]\) is the discount and \(\lambda\in[0,1]\) the GAE parameter; \(\delta_t\) is the TD residual; \(\hat A_t\) is the GAE advantage; \(\hat V_t^{\,\mathrm{targ}}\) is the value target (the return); \(\epsilon\) is the clip range (for example \(0.2\)); \(K\) is the number of epochs per batch; \(\hat{\mathbb{E}}_t\) is the average over the tokens in the minibatch; \(\mathcal{H}[\pi_\theta](s_t)\) is the policy entropy at \(s_t\); \(c_v\) and \(c_e\) are the value-loss and entropy coefficients; \(\widehat{\mathrm{KL}}\) is the approximate KL from \(\pi_{\mathrm{old}}\), estimated as the mean of \((r_t(\theta)-1)-\log r_t(\theta)\), and \(d_{\mathrm{targ}}\) its target.</p>
+<p class="algo-note"><strong>Sign convention.</strong> The PPO paper <em>maximizes</em> \(\hat{\mathbb{E}}_t\big[L^{\mathrm{CLIP}}_t(\theta)-c_1 L^{VF}_t(\theta)+c_2 S[\pi_\theta](s_t)\big]\) (equation 9), with \(c_1\) and \(c_2\) as the coefficients. Code usually <em>minimizes</em> a loss instead, so here \(L^{\mathrm{CLIP}}\) carries a minus sign, the value loss is added with \(c_v=c_1\), and the entropy bonus is subtracted with \(c_e=c_2\). Minimizing \(L\) is the same as maximizing the paper's objective.</p>
+<p class="algo-note"><strong>GAE and returns.</strong> The GAE lines follow Schulman et al., 2015 (equations 11–16) and PPO equations 11–12, with the sum cut off at the end of the reply. The value target \(\hat A_t+V(s_t)\) is the usual choice in PPO implementations; the papers write it \(V_t^{\mathrm{targ}}\).</p>
+</figure>
 <p>The policy loss has a minus sign because we minimize losses but maximize the surrogate. One iteration therefore does \(K\times(\text{number of minibatches})\) gradient steps on the same stored replies, and the ratio \(r\) drifts away from 1 as those steps accumulate.</p>
 <h3 id="batch-lifecycle">The batch lifecycle</h3>
 <p>The four steps above are the lifecycle of one batch, and it is <strong>not</strong> one update per batch: sample with \(\pi_{\mathrm{old}}\); score and freeze the advantages; update \(\pi_\theta\) for \(K\) epochs of minibatches on that same batch with the ratio and the clip; then set \(\pi_{\mathrm{old}}\leftarrow\pi_\theta\), discard the old data and resample. With \(K=4\) and 8 minibatches, one batch gives 32 gradient steps.</p>
