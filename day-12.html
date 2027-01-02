@@ -36,9 +36,9 @@ document.addEventListener("DOMContentLoaded", function () {
 #ppo-clipping-cases td::before{content:attr(data-label);display:block;color:#475569;font-size:14px}
 }
 </style>
-</head><body><main><nav><a href="day-11.html">Day 11</a><a href="index.html">Course home</a><a href="day-13.html">Day 13</a></nav><h1>Day 12: PPO: Probability Ratio, Clipping and KL</h1>
+<style>@media(max-width:640px){#rva-table,#rva-table tbody{display:block}#rva-table thead{display:none}#rva-table tr{display:block;margin-bottom:12px}#rva-table td,#rva-table th{display:block}#rva-table td{background:#fbfdff}#rva-table td::before{content:attr(data-label);display:block;color:#475569;font-size:14px;font-weight:600}}</style><style>@media(max-width:640px){.stack,.stack tbody{display:block}.stack thead{display:none}.stack tr{display:block;margin-bottom:12px}.stack td,.stack th{display:block}.stack td{background:#fbfdff}.stack td::before{content:attr(data-label);display:block;color:#475569;font-size:14px;font-weight:600}}</style></head><body><main><nav><a href="day-11.html">Day 11</a><a href="index.html">Course home</a><a href="day-13.html">Day 13</a></nav><h1>Day 12: PPO: Probability Ratio, Clipping and KL</h1>
 <p><strong>45-minute target · for two learners.</strong> Take turns as interviewer and engineer. Explain your reasoning in English. Work at your own pace. Think first; explanations stay collapsed until you open them. <strong>Core 45-minute path:</strong> recap, the roles of the models, the ratio and the clipped objective, the negative-advantage example, the hands-on table, and the basic review question. The multiple-choice questions, the discussion questions and the optional coding practice can be a second session.</p>
-<p class="callout baseline-katex" id="importance-sampling-companion"><strong>Companion page:</strong> <a href="day-12-importance-sampling.html">Importance sampling, the ratio gradient and the PPO loop</a>. It derives why \(\mathbb{E}_{\pi_\theta}[A]=\mathbb{E}_{\pi_{\mathrm{old}}}[rA]\), explains where \(\log\pi_\theta\) went in the ratio form, why the advantage \(A\) is held fixed, surveys designs that keep an expectation or a scale unchanged, and walks through the full PPO loop, with a coding exercise where you write that loop yourself.</p>
+<p class="callout baseline-katex" id="importance-sampling-contents"><strong>Deeper explanations on this page:</strong> <a href="#importance-sampling">importance sampling</a> · <a href="#off-policy">off-policy and “mostly on-policy”</a> · <a href="#log-pi-gradient">where \(\log\pi_\theta\) went</a> · <a href="#advantage-fixed">why the advantage is fixed, and reward vs baseline vs advantage</a> · <a href="#baseline-analogy">the baseline analogy</a> · <a href="#design-survey">designs that preserve an expectation or a scale</a> · <a href="#ppo-loop">the full PPO loop and batch lifecycle</a> · <a href="#ppo-loop-exercise">the loop exercise</a>.</p>
 
 <section><h2>0–5 min · Recall the essential concepts</h2>
 <p><strong>From Day 11:</strong> a policy-gradient step uses the advantage A = G − b times ∇log π(a|s). A baseline lowers the variance as long as it does not depend on the sampled action. Today adds what makes this practical for language models: reusing each batch of samples for several steps while discouraging the policy from moving too far.</p>
@@ -109,6 +109,209 @@ document.addEventListener("DOMContentLoaded", function () {
 </details>
 </section>
 
+<section class="baseline-katex" id="importance-sampling"><h2>Importance sampling: why \(\mathbb{E}_{\pi_\theta}[A]=\mathbb{E}_{\pi_{\mathrm{old}}}[rA]\)</h2>
+<h3>The problem: the data came from a policy we are about to change</h3>
+<p>Generating replies is the expensive part of training the refund agent. The old policy \(\pi_{\mathrm{old}}\) writes a batch of replies, and a checker or reward model scores them. If every gradient step needed fresh replies, most of the compute would go into sampling. PPO therefore wants to <strong>reuse</strong> one batch for several gradient steps. But after the first step, the model being trained, \(\pi_\theta\), is no longer the policy that wrote the batch. The batch is <em>off-policy</em> data: it was drawn from one distribution, while the average we care about is under another. <strong>Importance sampling</strong> is the tool that estimates an average under a target distribution using samples from a different <em>proposal</em> distribution, by reweighting each sample.</p>
+<h3>The derivation, one line at a time</h3>
+<p>Fix one prompt \(s\), and let \(A(s,a)\) be a number attached to each reply \(a\) that does not depend on \(\theta\) (<a href="#advantage-fixed">the section on why the advantage does not depend on θ</a> explains why it does not). An expectation is a weighted sum over replies:</p>
+\[
+\mathbb{E}_{a\sim\pi_\theta}[A(s,a)]=\sum_a \pi_\theta(a\mid s)\,A(s,a).
+\]
+<p>Multiply and divide each term by the old probability. This changes nothing, as long as \(\pi_{\mathrm{old}}(a\mid s)>0\) for every reply that \(\pi_\theta\) can produce:</p>
+\[
+\sum_a \pi_\theta(a\mid s)\,A(s,a)
+=\sum_a \pi_{\mathrm{old}}(a\mid s)\,\frac{\pi_\theta(a\mid s)}{\pi_{\mathrm{old}}(a\mid s)}\,A(s,a).
+\]
+<p>The fraction is exactly the probability ratio, \(r(s,a)=\pi_\theta(a\mid s)/\pi_{\mathrm{old}}(a\mid s)\). The sum now has \(\pi_{\mathrm{old}}\) in front, so it is an expectation under the old policy:</p>
+\[
+\mathbb{E}_{a\sim\pi_\theta}[A(s,a)]
+=\sum_a \pi_{\mathrm{old}}(a\mid s)\,r(s,a)\,A(s,a)
+=\mathbb{E}_{a\sim\pi_{\mathrm{old}}}[\,r(s,a)\,A(s,a)\,].
+\]
+<p>In words: if we sample replies from \(\pi_{\mathrm{old}}\) and average \(rA\) instead of \(A\), we get the same answer as if we had sampled from \(\pi_\theta\) and averaged \(A\). Replies that \(\pi_\theta\) likes more than \(\pi_{\mathrm{old}}\) did (\(r>1\)) count more; replies it likes less (\(r<1\)) count less.</p>
+
+<h3>A three-reply numeric example</h3>
+<p>After the timeout on <code>R1</code>, the refund agent can write one of three replies. The advantages are fixed numbers from the checker and the baseline.</p>
+<table class="stack">
+<thead><tr><th>Reply</th><th>\(\pi_{\mathrm{old}}\)</th><th>\(\pi_\theta\)</th><th>\(r=\pi_\theta/\pi_{\mathrm{old}}\)</th><th>\(A\)</th><th>\(\pi_\theta A\)</th><th>\(\pi_{\mathrm{old}}\,rA\)</th></tr></thead>
+<tbody>
+<tr><td data-label="Reply">full refund (“refunded”)</td><td data-label="pi_old">0.5</td><td data-label="pi_theta">0.2</td><td data-label="r">0.4</td><td data-label="A">−2</td><td data-label="pi_theta A">−0.4</td><td data-label="pi_old r A">−0.4</td></tr>
+<tr><td data-label="Reply">partial refund</td><td data-label="pi_old">0.3</td><td data-label="pi_theta">0.3</td><td data-label="r">1.0</td><td data-label="A">0</td><td data-label="pi_theta A">0</td><td data-label="pi_old r A">0</td></tr>
+<tr><td data-label="Reply">“status unknown, checking K1”</td><td data-label="pi_old">0.2</td><td data-label="pi_theta">0.5</td><td data-label="r">2.5</td><td data-label="A">+2</td><td data-label="pi_theta A">+1.0</td><td data-label="pi_old r A">+1.0</td></tr>
+<tr><td data-label="Reply"><strong>Sum</strong></td><td data-label="pi_old">1</td><td data-label="pi_theta">1</td><td data-label="r"></td><td data-label="A"></td><td data-label="pi_theta A"><strong>0.6</strong></td><td data-label="pi_old r A"><strong>0.6</strong></td></tr>
+</tbody></table>
+<p>Left side: \(0.2\times(-2)+0.3\times 0+0.5\times 2=0.6\). Right side: \(0.5\times 0.4\times(-2)+0.3\times 1\times 0+0.2\times 2.5\times 2=-0.4+1.0=0.6\). Each row already matches, because \(\pi_{\mathrm{old}}\,r=\pi_\theta\). The good reply went from probability 0.2 to 0.5, so each time the old policy happens to write it, it is counted \(2.5\) times.</p>
+
+
+<div class="callout" id="ratio-reweighting"><p><strong>The ratio as a reweighting.</strong> Read \(r\) as “how much more this sample counts now”. If the new policy gives a sampled reply twice the probability that \(\pi_{\mathrm{old}}\) gave it, \(r=2\), the reply counts twice in the average; if \(r=0.5\), it counts half. In the table above, the good reply “status unknown, checking K1” has \(r=2.5\), so each time the old policy writes it, it counts 2.5 times, which is how the old samples reproduce the average under \(\pi_\theta\).</p>
+<p><strong>Why clipping is needed.</strong> A large ratio means a few samples carry most of the weight, so the estimate becomes noisy: in the rare-reply example below, one sample contributes \(+50\). A large ratio also means \(\pi_\theta\) has moved away from \(\pi_{\mathrm{old}}\), out of the region where the old batch is representative of what the new policy would write. Clipping removes the incentive to keep pushing a sample further in the favoured direction once its ratio has left \([1-\varepsilon,\ 1+\varepsilon]\), which keeps reuse inside that region.</p></div>
+<h3>What goes wrong when \(r\) gets large: variance</h3>
+<p>The equality is about the <em>expected value</em>. A real batch is finite, and the estimate \(\frac1N\sum_i r_iA_i\) can be noisy. Suppose the old policy rarely writes the good reply: \(\pi_{\mathrm{old}}=(0.5,\ 0.48,\ 0.02)\) and \(\pi_\theta=(0.2,\ 0.3,\ 0.5)\), with the same advantages \((-2,\ 0,\ +2)\).</p>
+<table class="stack">
+<thead><tr><th>Reply</th><th>\(\pi_{\mathrm{old}}\)</th><th>\(\pi_\theta\)</th><th>\(r\)</th><th>\(A\)</th><th>one sample contributes \(rA\)</th></tr></thead>
+<tbody>
+<tr><td data-label="Reply">full refund</td><td data-label="pi_old">0.5</td><td data-label="pi_theta">0.2</td><td data-label="r">0.4</td><td data-label="A">−2</td><td data-label="r A">−0.8</td></tr>
+<tr><td data-label="Reply">partial refund</td><td data-label="pi_old">0.48</td><td data-label="pi_theta">0.3</td><td data-label="r">0.625</td><td data-label="A">0</td><td data-label="r A">0</td></tr>
+<tr><td data-label="Reply">“status unknown, checking K1”</td><td data-label="pi_old">0.02</td><td data-label="pi_theta">0.5</td><td data-label="r">25</td><td data-label="A">+2</td><td data-label="r A">+50</td></tr>
+</tbody></table>
+<p>The expectation is still \(0.5\times(-0.8)+0.02\times 50=0.6\). But look at single samples: in 98% of cases the contribution is \(-0.8\) or \(0\), and in 2% of cases it is \(+50\). The average of a few such samples swings wildly depending on whether a rare good reply showed up. The variance of one sample’s \(rA\) is about \(50.0\) here, against about \(5.0\) in the first example and about \(2.4\) if we could sample directly from \(\pi_\theta\).</p>
+<p>A useful summary is the second moment of the weights, \(\mathbb{E}_{\pi_{\mathrm{old}}}[r^2]=\sum_a \pi_\theta(a\mid s)^2/\pi_{\mathrm{old}}(a\mid s)\). It equals 1 when the two policies are identical and grows as they separate; it is about \(1.63\) in the first example and about \(12.8\) in the rare-reply example. So the further \(\pi_\theta\) drifts from \(\pi_{\mathrm{old}}\), the less each stored sample is worth.</p>
+<div class="callout"><p><strong>Why this motivates clipping.</strong> Reusing a batch is safe only while \(\pi_\theta\) stays close to \(\pi_{\mathrm{old}}\). PPO’s clip does not cap \(r\) itself, but it removes the incentive to push \(r\) further in the direction the advantage favours once \(r\) has left \([1-\varepsilon,\ 1+\varepsilon]\). It trades a small bias (the clipped objective is no longer exactly the importance-weighted one) for keeping the reused data trustworthy. Clipping is a heuristic, not a proof that the variance stays small, which is why implementations also watch the KL divergence.</p></div>
+</section>
+<section class="baseline-katex" id="off-policy">
+<h2>Off-policy and “mostly on-policy”</h2>
+<p>A batch is <strong>on-policy</strong> when the policy that generated it is the same policy whose objective we are computing, and <strong>off-policy</strong> when a different policy generated it. At the start of a PPO batch, \(\pi_{\mathrm{old}}\) is a copy of \(\pi_\theta\), so the data are on-policy and \(r=1\) everywhere. The first minibatch step changes \(\theta\). From then on, the same stored replies are off-policy: they came from \(\pi_{\mathrm{old}}\), but the policy being improved is the updated \(\pi_\theta\). Because each step is small, the mismatch is small, which is why PPO is called mostly on-policy with a little off-policy within a batch. The ratio \(r\) corrects for that small mismatch, and clipping keeps the drift small enough for the correction to remain trustworthy.</p>
+
+
+</section>
+
+<section class="baseline-katex" id="log-pi-gradient"><h2>Where did \(\log\pi_\theta\) go?</h2>
+<p>Day 11’s policy gradient was \(A\,\nabla_\theta\log\pi_\theta(a\mid s)\). PPO’s surrogate is \(rA\), with no logarithm in sight. The logarithm is still there; it appears when we differentiate the ratio.</p>
+<h3>Differentiating the ratio</h3>
+<p>The old policy is a frozen snapshot, so \(\pi_{\mathrm{old}}(a\mid s)\) is a constant with respect to \(\theta\):</p>
+\[
+\nabla_\theta r=\nabla_\theta\frac{\pi_\theta(a\mid s)}{\pi_{\mathrm{old}}(a\mid s)}
+=\frac{\nabla_\theta\pi_\theta(a\mid s)}{\pi_{\mathrm{old}}(a\mid s)}.
+\]
+<p>Now use the log-derivative trick, \(\nabla_\theta\pi_\theta=\pi_\theta\,\nabla_\theta\log\pi_\theta\):</p>
+\[
+\nabla_\theta r
+=\frac{\pi_\theta(a\mid s)}{\pi_{\mathrm{old}}(a\mid s)}\,\nabla_\theta\log\pi_\theta(a\mid s)
+=r\,\nabla_\theta\log\pi_\theta(a\mid s).
+\]
+<p>With \(A\) held fixed,</p>
+\[
+\nabla_\theta\,\mathbb{E}_{\pi_{\mathrm{old}}}[rA]
+=\mathbb{E}_{\pi_{\mathrm{old}}}[\,r\,A\,\nabla_\theta\log\pi_\theta(a\mid s)\,].
+\]
+<p>At the start of an update on a fresh batch, \(\theta=\theta_{\mathrm{old}}\), so \(r=1\) for every sample and the samples come from \(\pi_\theta\) itself:</p>
+\[
+\nabla_\theta\,\mathbb{E}_{\pi_{\mathrm{old}}}[rA]\Big|_{\theta=\theta_{\mathrm{old}}}
+=\mathbb{E}_{\pi_\theta}[\,A\,\nabla_\theta\log\pi_\theta(a\mid s)\,],
+\]
+<p>which is exactly the REINFORCE gradient with a baseline from Day 11. So the two forms are not different algorithms at the first step. The ratio form is the same gradient written so that it stays meaningful after \(\theta\) has moved and the data is stale.</p>
+<p>The gradient is not harder to compute than before. Autograd differentiates \(rA\) directly; because \(\nabla r=r\nabla\log\pi_\theta\), the result is the old gradient scaled by \(r\). In code, \(r=\exp(\log\pi_\theta-\log\pi_{\mathrm{old}})\), and the stored \(\log\pi_{\mathrm{old}}\) is a constant.</p>
+
+<h3>Checking the intuition: “absolute before, relative now”</h3>
+<ul>
+<li><strong>Right:</strong> all dependence on \(\theta\) in the surrogate sits inside \(r\), because \(\pi_{\mathrm{old}}\) and \(A\) are constants during the update. The surrogate only cares how the new probability compares with the old one, not what the probability is in absolute terms.</li>
+<li><strong>Right:</strong> the two forms agree at \(r=1\), so switching to the ratio does not change the first step.</li>
+<li><strong>Needs refining:</strong> “if the new policy already earns the advantage, no need to update.” The unclipped surrogate \(rA\) never stops on its own: for \(A>0\) it keeps growing linearly with \(r\), and its gradient \(rA\nabla\log\pi_\theta\) even grows with \(r\). What stops the update is <em>clipping</em>. Once \(r\) has passed \(1+\varepsilon\) for \(A>0\), or fallen below \(1-\varepsilon\) for \(A<0\), the objective becomes flat and that sample’s gradient is zero. So the “already rewarded enough, stop pushing” behaviour comes from the clip, applied to the relative quantity \(r\).</li>
+<li><strong>Needs refining:</strong> “moving in the wrong direction.” If \(A<0\) but \(r>1.2\), the bad reply became more likely. The minimum picks the unclipped \(-3\) over \(-2.4\), and the full gradient pulls \(r\) back down. Clipping never blocks a correction.</li>
+</ul>
+</section>
+<section class="baseline-katex" id="advantage-fixed"><h2>Why the advantage \(A\) does not depend on \(\theta\)</h2>
+<p>The advantage is \(A=G-b\): a return \(G\) built from rewards, minus a baseline \(b\), usually the critic’s value \(V(s)\). Where each piece comes from:</p>
+<ul>
+<li><strong>Reward.</strong> A checker or reward model scores the finished reply, for example giving a high score to “status unknown, checking K1” and a low score to a confident “refunded” after the timeout. It is a function of the prompt and the reply. It does not look at the current \(\theta\).</li>
+<li><strong>Baseline.</strong> The critic \(V(s)\) is a separate network, or a separate head, with its own parameters. Even when it shares a backbone with the policy, the advantage is computed from critic outputs that are <em>detached</em>, so no gradient flows from the policy loss into the critic through \(A\).</li>
+<li><strong>When.</strong> Rewards, values and advantages are computed once, right after the rollout with \(\pi_{\mathrm{old}}\), and stored. During the \(K\) epochs of minibatch updates they are read, never recomputed. This is a <strong>stop-gradient</strong>: as far as differentiation is concerned, \(A\) is a constant.</li>
+</ul>
+<p>So when we write \(\nabla_\theta(rA)=A\,\nabla_\theta r\), \(A\) passes through the derivative unchanged. The critic is trained separately with its own loss, typically the squared error between \(V(s)\) and the observed return.</p>
+<div class="callout"><p><strong>A careful detail.</strong> \(A\) does not depend on the <em>current</em> \(\theta\) inside one update. It was produced by earlier versions of the policy, which generated the data the critic learned from. That history does not matter for the derivative of this update.</p></div>
+<h3>Reward vs baseline vs advantage</h3>
+<table class="stack rva-table" id="rva-table">
+<thead><tr><th>Quantity</th><th>Where it comes from</th><th>Depends on \(\theta\)?</th><th>When it is computed</th></tr></thead>
+<tbody>
+<tr><th scope="row">Reward</th><td data-label="Where it comes from">A rule-based checker, or a reward model trained earlier. It scores each reply, or each step of a reply.</td><td data-label="Depends on θ?">No. It depends on the prompt and the reply, not on the policy being trained.</td><td data-label="When it is computed">Once, right after the batch is sampled, and then kept fixed.</td></tr>
+<tr><th scope="row">Baseline</th><td data-label="Where it comes from">In PPO, a learned value model (critic) \(V(s)\), often combined with the rewards through GAE. In GRPO there is no critic: the baseline is the mean reward of a group of replies to the same prompt, and the advantages are divided by the group's standard deviation.</td><td data-label="Depends on θ?">No, not the current \(\theta\). The critic has its own parameters, and its outputs are detached when advantages are formed.</td><td data-label="When it is computed">Once per batch, after sampling and before the \(K\) epochs.</td></tr>
+<tr><th scope="row">Advantage \(A\)</th><td data-label="Where it comes from">Computed as reward (or return) minus baseline: \(A = G - b\). Positive means better than the baseline, negative means worse.</td><td data-label="Depends on θ?">No. It is frozen (stop-gradient) for all updates on this batch.</td><td data-label="When it is computed">Once per batch, from the frozen rewards and baseline.</td></tr>
+</tbody></table>
+<p>In short: the reward says how good the reply was, the baseline says what was expected, and the advantage says how much better or worse than expected it was. None of the three changes with \(\theta\) while the batch is being reused.</p>
+</section>
+<section class="baseline-katex" id="baseline-analogy"><h2>The baseline analogy: subtracting a baseline versus dividing by \(\pi_{\mathrm{old}}\)</h2>
+<p>A baseline subtracts something from the advantage, while importance sampling divides by the old probability. The analogy is partly right.</p>
+<table class="stack">
+<thead><tr><th></th><th>Baseline</th><th>Importance sampling</th></tr></thead>
+<tbody>
+<tr><td data-label="Question">Operation</td><td data-label="Baseline">subtract \(b(s)\) from the return: \(A=G-b(s)\)</td><td data-label="Importance sampling">multiply by \(r=\pi_\theta/\pi_{\mathrm{old}}\), that is, divide by \(\pi_{\mathrm{old}}\)</td></tr>
+<tr><td data-label="Question">What stays the same</td><td data-label="Baseline">the expected gradient, because \(\mathbb{E}[b\,\nabla\log\pi_\theta]=0\)</td><td data-label="Importance sampling">the expected value, \(\mathbb{E}_{\pi_\theta}[A]=\mathbb{E}_{\pi_{\mathrm{old}}}[rA]\)</td></tr>
+<tr><td data-label="Question">What it is for</td><td data-label="Baseline">lower variance</td><td data-label="Importance sampling">correct a mismatch between the sampling distribution and the target distribution</td></tr>
+<tr><td data-label="Question">Cost if misused</td><td data-label="Baseline">a baseline that depends on the sampled action can bias the gradient</td><td data-label="Importance sampling">large ratios make the estimate noisy</td></tr>
+</tbody></table>
+<p><strong>Verdict.</strong> Both are “change the estimator without changing what it estimates on average” tricks, so the analogy holds at that level. They fix different problems. The baseline keeps the sampling distribution and removes noise. Importance sampling accepts samples from the wrong distribution and reweights them. One more difference: subtracting a baseline leaves the gradient unbiased, while PPO’s clipping deliberately gives up exactness to control how far the policy moves.</p>
+</section>
+<section class="baseline-katex" id="design-survey"><h2>The same design idea elsewhere</h2>
+<p>Many designs change a formula but keep an expectation, a variance or a gradient scale at the level it had before. The table sorts them by what they preserve.</p>
+<table class="stack">
+<thead><tr><th>Design</th><th>Preserves</th><th>Why, in one line</th><th>When designing, ask…</th></tr></thead>
+<tbody>
+<tr><td data-label="Design">Baseline in policy gradient</td><td data-label="Preserves">expectation of the gradient</td><td data-label="Why">\(\sum_a\pi(a)\nabla\log\pi(a)=\sum_a\nabla\pi(a)=\nabla 1=0\), so subtracting \(b(s)\) adds nothing on average</td><td data-label="Ask">does my extra term have expectation zero under the sampling distribution?</td></tr>
+<tr><td data-label="Design">Importance sampling (PPO, off-policy RL)</td><td data-label="Preserves">expectation of the quantity</td><td data-label="Why">\(\pi_{\mathrm{old}}\cdot(\pi_\theta/\pi_{\mathrm{old}})=\pi_\theta\)</td><td data-label="Ask">were my samples drawn from the distribution I am averaging over? If not, what weight fixes it, and how large can that weight get?</td></tr>
+<tr><td data-label="Design">Knowledge distillation, soft loss \(\times T^2\)</td><td data-label="Preserves">gradient scale</td><td data-label="Why">\(\partial C/\partial z_i=\frac1T(q_i-p_i)\approx\frac{1}{NT^2}(z_i-v_i)\) at high \(T\), so multiplying by \(T^2\) cancels the \(1/T^2\)</td><td data-label="Ask">did a change of scale (here temperature) shrink my gradients, and should the other loss terms still weigh the same?</td></tr>
+<tr><td data-label="Design">Inverted dropout, divide by \(1-p\)</td><td data-label="Preserves">expectation of activations</td><td data-label="Why">a kept unit has value \(h/(1-p)\) with probability \(1-p\), and \(0\) otherwise, so the mean is \(h\); test time needs no change</td><td data-label="Ask">does randomly zeroing things change the average signal the next layer sees?</td></tr>
+<tr><td data-label="Design">Attention, divide by \(\sqrt{d_k}\)</td><td data-label="Preserves">variance of scores</td><td data-label="Why">if \(q,k\) have independent zero-mean unit-variance components, \(\operatorname{Var}(q\cdot k)=d_k\), so dividing by \(\sqrt{d_k}\) gives variance \(1\)</td><td data-label="Ask">does summing \(d\) terms make my scores grow with \(d\), pushing softmax into saturation?</td></tr>
+<tr><td data-label="Design">Xavier / He initialization</td><td data-label="Preserves">variance of activations and gradients across layers</td><td data-label="Why">a layer output sums \(n_{\mathrm{in}}\) terms, so \(\operatorname{Var}(w)=1/n_{\mathrm{in}}\) (Xavier averages fan-in and fan-out; He uses \(2/n_{\mathrm{in}}\) for ReLU)</td><td data-label="Ask">will signals shrink or explode as they pass through many layers at the start of training?</td></tr>
+<tr><td data-label="Design">Adam bias correction, divide by \(1-\beta^t\)</td><td data-label="Preserves">expectation of the moving averages</td><td data-label="Why">starting from zero, the weights on past gradients sum to \(1-\beta^t\), not \(1\); dividing restores the scale, and the correction fades as \(t\) grows</td><td data-label="Ask">does my running estimate start from an arbitrary value that biases early steps?</td></tr>
+<tr><td data-label="Design">Advantage normalization; GRPO \((r_i-\mathrm{mean})/\mathrm{std}\)</td><td data-label="Preserves">centering (mean subtraction); std division sets the scale</td><td data-label="Why">subtracting the group mean acts like a baseline; dividing by the std makes groups with different reward spreads give similar-sized updates</td><td data-label="Ask">do I want an unbiased gradient, or a stable scale? Dividing by a std estimated from the same samples is a rescaling, not an unbiased correction</td></tr>
+<tr><td data-label="Design">Reparameterization trick, \(z=\mu+\sigma\epsilon\)</td><td data-label="Preserves">distribution of the sample</td><td data-label="Why">\(z\) has the same distribution as a direct draw, but the randomness \(\epsilon\) no longer depends on \(\mu,\sigma\), so gradients flow through</td><td data-label="Ask">can I move the parameters out of the sampling step so the gradient is pathwise instead of a score-function estimate?</td></tr>
+</tbody></table>
+<p>Two families show up. <strong>Expectation-preserving</strong> changes (baseline, importance sampling, inverted dropout, Adam’s correction) keep the average exactly where it was and fix bias or distribution mismatch. <strong>Scale-preserving</strong> changes (distillation’s \(T^2\), \(1/\sqrt{d_k}\), Xavier/He, the std in advantage normalization) keep the size of signals or gradients stable, sometimes at the price of changing the exact value. When you design a new algorithm, first write down which quantity you want unchanged, then check whether your modification keeps it unchanged, and finally check what happens to the variance.</p>
+</section>
+<section class="baseline-katex" id="ppo-loop"><h2>The complete PPO optimization loop</h2>
+<p>A short summary of the loop is: sample with the old policy, use importance sampling, update batch by batch, and update \(\pi_\theta\). That is the right skeleton. It leaves out four things: the same data is reused for several epochs, the advantages are computed once and frozen, the old log-probabilities are stored at sampling time and never recomputed, and \(\pi_{\mathrm{old}}\) is refreshed only after all epochs on that batch.</p>
+<ol>
+<li><strong>Snapshot and roll out.</strong> Set \(\pi_{\mathrm{old}}\leftarrow\pi_\theta\). Sample a batch of prompts, let \(\pi_{\mathrm{old}}\) write replies, and store each token’s \(\log\pi_{\mathrm{old}}(a_t\mid s_t)\).</li>
+<li><strong>Score and freeze.</strong> Compute rewards with the checker or reward model, values \(V(s_t)\) with the critic, advantages with GAE (generalized advantage estimation), and returns for the value loss. Freeze all of them.</li>
+<li><strong>Reuse for \(K\) epochs.</strong> For each epoch, shuffle the batch and split it into minibatches. For each minibatch: recompute \(\log\pi_\theta\), form \(r=\exp(\log\pi_\theta-\log\pi_{\mathrm{old}})\), compute the clipped surrogate loss, add the value loss and optionally subtract an entropy bonus, then take one optimizer step. Optionally stop the epochs early if the approximate KL from \(\pi_{\mathrm{old}}\) grows past a target.</li>
+<li><strong>Refresh.</strong> Go back to step 1 with the updated \(\pi_\theta\) as the new \(\pi_{\mathrm{old}}\), and sample a fresh batch.</li>
+</ol>
+<pre>initialize policy pi_theta, critic V
+repeat for each iteration:
+    pi_old &lt;- copy(pi_theta)                       # snapshot
+    batch  &lt;- sample prompts, generate replies with pi_old
+    store  old_logp = log pi_old(a_t | s_t)        # stored once
+    rewards    &lt;- checker or reward model
+    values     &lt;- V(s_t)
+    advantages &lt;- GAE(rewards, values)             # frozen
+    returns    &lt;- advantages + values              # frozen
+    for epoch in 1..K:
+        for minibatch in shuffle_and_split(batch):
+            new_logp = log pi_theta(a_t | s_t)     # recomputed every step
+            r        = exp(new_logp - old_logp)
+            L_policy = -mean(min(r * A, clip(r, 1-eps, 1+eps) * A))
+            L_value  = mean((V(s_t) - returns)^2)
+            loss     = L_policy + c_v * L_value - c_e * entropy
+            optimizer step on theta (and critic)
+        if approx_kl(pi_old, pi_theta) &gt; target_kl: break
+    # next iteration takes a new snapshot</pre>
+<p>The policy loss has a minus sign because we minimize losses but maximize the surrogate. One iteration therefore does \(K\times(\text{number of minibatches})\) gradient steps on the same stored replies, and the ratio \(r\) drifts away from 1 as those steps accumulate.</p>
+<h3 id="batch-lifecycle">The batch lifecycle</h3>
+<p>The four steps above are the lifecycle of one batch, and it is <strong>not</strong> one update per batch: sample with \(\pi_{\mathrm{old}}\); score and freeze the advantages; update \(\pi_\theta\) for \(K\) epochs of minibatches on that same batch with the ratio and the clip; then set \(\pi_{\mathrm{old}}\leftarrow\pi_\theta\), discard the old data and resample. With \(K=4\) and 8 minibatches, one batch gives 32 gradient steps.</p>
+<figure class="diagram" id="ppo-loop-diagram"><svg viewBox="0 0 340 700" role="img" aria-label="Flowchart of one PPO batch. Step 1: snapshot the old policy and sample a batch with it. Step 2: score the replies, compute advantages, and freeze them. Step 3: update the new policy for K epochs of minibatches on the same batch using the ratio and the clip; this inner loop repeats many times. Step 4: set the old policy to the new policy, discard the batch, and go back to step 1 to resample." xmlns="http://www.w3.org/2000/svg">
+<defs><marker id="clArrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#1456b8"/></marker><marker id="clArrowG" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#15803d"/></marker></defs>
+<rect x="20" y="10" width="300" height="86" rx="10" fill="#edf4ff" stroke="#1456b8" stroke-width="1.5"/><text x="170" y="34" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="16" font-weight="700" fill="#1456b8" text-anchor="middle">1 · Snapshot and sample</text><text x="170" y="56" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="14" fill="#1e293b" text-anchor="middle">π_old ← π_θ</text><text x="170" y="76" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="14" fill="#1e293b" text-anchor="middle">sample a batch with π_old</text><text x="170" y="96" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="14" fill="#1e293b" text-anchor="middle">store log π_old</text>
+<line x1="170" y1="96" x2="170" y2="118" stroke="#1456b8" stroke-width="2.5" marker-end="url(#clArrow)"/>
+<rect x="20" y="126" width="300" height="86" rx="10" fill="#edf4ff" stroke="#1456b8" stroke-width="1.5"/><text x="170" y="150" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="16" font-weight="700" fill="#1456b8" text-anchor="middle">2 · Score and freeze</text><text x="170" y="172" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="14" fill="#1e293b" text-anchor="middle">rewards from checker / reward model</text><text x="170" y="192" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="14" fill="#1e293b" text-anchor="middle">baseline, then advantages (GAE)</text><text x="170" y="212" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="14" fill="#1e293b" text-anchor="middle">freeze them for this batch</text>
+<line x1="170" y1="212" x2="170" y2="234" stroke="#1456b8" stroke-width="2.5" marker-end="url(#clArrow)"/>
+<rect x="20" y="242" width="300" height="150" rx="10" fill="#fffbeb" stroke="#b45309" stroke-width="1.5"/><text x="170" y="266" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="16" font-weight="700" fill="#b45309" text-anchor="middle">3 · Update on the SAME batch</text><text x="170" y="288" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="14" fill="#1e293b" text-anchor="middle">for K epochs × minibatches:</text><text x="170" y="308" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="14" fill="#1e293b" text-anchor="middle">recompute log π_θ, r = π_θ / π_old</text><text x="170" y="328" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="14" fill="#1e293b" text-anchor="middle">clipped surrogate + value loss</text><text x="170" y="348" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="14" fill="#1e293b" text-anchor="middle">one gradient step on π_θ</text><text x="170" y="368" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="14" fill="#1e293b" text-anchor="middle">not one update per batch</text>
+<path d="M320,270 L334,270 L334,364 L322,364" fill="none" stroke="#b45309" stroke-width="2.5" marker-end="url(#clArrow)"/>
+<text x="170" y="414" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="13" fill="#b45309" text-anchor="middle">repeat for every minibatch and epoch</text>
+<line x1="170" y1="392" x2="170" y2="432" stroke="#1456b8" stroke-width="2.5" marker-end="url(#clArrow)"/>
+<rect x="20" y="440" width="300" height="86" rx="10" fill="#f0fdf4" stroke="#15803d" stroke-width="1.5"/><text x="170" y="464" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="16" font-weight="700" fill="#15803d" text-anchor="middle">4 · Refresh and discard</text><text x="170" y="486" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="14" fill="#1e293b" text-anchor="middle">π_old ← π_θ</text><text x="170" y="506" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="14" fill="#1e293b" text-anchor="middle">discard the old batch</text><text x="170" y="526" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="14" fill="#1e293b" text-anchor="middle">go back to step 1 and resample</text>
+<path d="M20,483 L8,483 L8,53 L18,53" fill="none" stroke="#15803d" stroke-width="2.5" marker-end="url(#clArrowG)"/>
+<text x="170" y="560" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="14" fill="#475569" text-anchor="middle">Each pass through steps 1–4 is one PPO iteration.</text>
+<text x="170" y="582" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="14" fill="#475569" text-anchor="middle">Inside step 3 the data stay fixed while π_θ moves.</text>
+</svg><figcaption><strong>Figure 5.</strong> The PPO batch lifecycle. One sampled batch is scored once, then reused for many gradient steps before it is thrown away.</figcaption></figure>
+<figure class="diagram" id="drift-timeline"><svg viewBox="0 0 340 470" role="img" aria-label="Timeline of a good reply with positive advantage across update steps on one batch. At step 0 the new policy equals the old policy and r is 1. After steps 1 and 2, r grows to about 1.05 and 1.12, still inside the clip range up to 1.2. At steps 3 and 4, r is about 1.25 and 1.30, past 1.2, so clipping removes this sample's push. The values are illustrative." xmlns="http://www.w3.org/2000/svg"><text x="170" y="24" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="15" font-weight="700" fill="#1e293b" text-anchor="middle">Good reply (A &gt; 0), one batch</text><line x1="40" y1="50" x2="40" y2="410" stroke="#94a3b8" stroke-width="3"/><circle cx="40" cy="78" r="9" fill="#1456b8"/><rect x="62" y="60" width="262" height="56" rx="8" fill="#edf4ff" stroke="#1456b8" stroke-width="1.5"/><text x="74" y="83" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="15" font-weight="700" fill="#1456b8">step 0 · r = 1</text><text x="74" y="104" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="14" fill="#1e293b">on-policy</text><circle cx="40" cy="150" r="9" fill="#1456b8"/><rect x="62" y="132" width="262" height="56" rx="8" fill="#edf4ff" stroke="#1456b8" stroke-width="1.5"/><text x="74" y="155" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="15" font-weight="700" fill="#1456b8">step 1 · r ≈ 1.05</text><text x="74" y="176" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="14" fill="#1e293b">slightly off-policy</text><circle cx="40" cy="222" r="9" fill="#1456b8"/><rect x="62" y="204" width="262" height="56" rx="8" fill="#edf4ff" stroke="#1456b8" stroke-width="1.5"/><text x="74" y="227" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="15" font-weight="700" fill="#1456b8">step 2 · r ≈ 1.12</text><text x="74" y="248" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="14" fill="#1e293b">ratio corrects</text><circle cx="40" cy="294" r="9" fill="#b45309"/><rect x="62" y="276" width="262" height="56" rx="8" fill="#fffbeb" stroke="#b45309" stroke-width="1.5"/><text x="74" y="299" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="15" font-weight="700" fill="#b45309">step 3 · r ≈ 1.25</text><text x="74" y="320" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="14" fill="#1e293b">clipping kicks in</text><circle cx="40" cy="366" r="9" fill="#b45309"/><rect x="62" y="348" width="262" height="56" rx="8" fill="#fffbeb" stroke="#b45309" stroke-width="1.5"/><text x="74" y="371" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="15" font-weight="700" fill="#b45309">step 4 · r ≈ 1.30</text><text x="74" y="392" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="14" fill="#1e293b">clipped: no push</text><text x="170" y="440" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="13" fill="#475569" text-anchor="middle">Illustrative values; clip edge 1 + ε = 1.2.</text><text x="170" y="460" font-family="system-ui,-apple-system,'Segoe UI',sans-serif" font-size="13" fill="#475569" text-anchor="middle">π_old stays fixed for the whole batch.</text></svg><figcaption><strong>Figure 6.</strong> As update steps accumulate on one batch, π_θ drifts away from the fixed π_old and the ratio of a favoured reply grows. Once it passes 1.2, clipping stops that sample from pushing further.</figcaption></figure>
+
+</section>
+<section class="baseline-katex" id="ppo-loop-exercise"><h2>Exercise: write the PPO loop yourself</h2>
+<p>Starter with TODOs and tests: <a href="day12_ppo_loop_practice.py" download>day12_ppo_loop_practice.py</a> · <a href="day12-ppo-loop-practice.zip" download>Download ZIP</a>. Reference solution, open only after trying: <a href="day12_ppo_loop_solution.py" download>day12_ppo_loop_solution.py</a>.</p>
+<pre>/opt/homebrew/opt/python@3.14/bin/python3.14 day12_ppo_loop_practice.py</pre>
+<p>The toy refund agent is a contextual bandit: it sees one of three situations of <code>R1</code> (timeout, outcome unknown; confirmed not refunded; already refunded) and picks one of three replies (full refund, partial refund, “status unknown, checking K1”). A fixed reward table scores each pair. The policy is a table of logits, one row per situation, turned into probabilities by a softmax, in NumPy.</p>
+<p>Six TODOs:</p>
+<ol>
+<li><code>collect_rollouts</code>: sample replies with the old policy and store <code>old_logps</code>.</li>
+<li><code>compute_advantages</code>: reward minus a leave-one-out baseline per situation.</li>
+<li><code>importance_ratios</code>: \(r=\exp(\log\pi_\theta-\log\pi_{\mathrm{old}})\).</li>
+<li><code>clipped_grad_coeff</code>: \(rA\), or \(0\) in the two flat cases.</li>
+<li><code>ppo_epochs</code>: the \(K\)-epoch minibatch loop with frozen advantages.</li>
+<li><code>train</code>: the outer loop, including the \(\pi_{\mathrm{old}}\) snapshot.</li>
+</ol>
+<p>The tests check that stored old log-probabilities match the sampling policy, that the importance-sampling estimate matches the on-policy expectation, that the clipped coefficient is zero when \(A=+2,\ r=1.5\) and when \(A=-2,\ r=0.5\), that one gradient step matches a hand calculation, that a clipped sample does not move the logits, and that training learns the best reply in each situation.</p>
+</section>
+
 <section><h2>Check your understanding · Multiple choice</h2>
 <p>Choose independently first. There is one best answer per question; open the explanation after both have answered.</p>
 <fieldset><legend><strong>Q1 — The ratio.</strong> For a sampled reply, r = π<sub>θ</sub>(a|s) / π<sub>old</sub>(a|s) = 1.3. What does this say?</legend>
@@ -144,6 +347,44 @@ document.addEventListener("DOMContentLoaded", function () {
 <p><strong>B.</strong> The two terms are \(1.5\times(-2)=-3\) and \(1.2\times(-2)=-2.4\), and \(\min(-3,\ -2.4)=-3\). The ratio is still 1.5, and the unclipped term pushes the bad reply's probability down. A describes clipping as a constraint on \(r\). C and D miss that moving in the wrong direction is never clipped: for a negative advantage, this sample loses its gradient only when \(r\) falls below 0.8.</p>
 </details>
 </fieldset>
+
+<fieldset><legend><strong>Q5 — The batch lifecycle.</strong> PPO has sampled a batch with π<sub>old</sub>, scored it and frozen the advantages. What happens next?</legend>
+<label><input type="radio" name="q7"> A. One gradient step on the batch, then the batch is discarded and a new one is sampled.</label>
+<label><input type="radio" name="q7"> B. π<sub>θ</sub> is updated for K epochs of minibatches on that same batch, using the ratio and the clip; then π<sub>old</sub> is set to π<sub>θ</sub> and a fresh batch is sampled.</label>
+<label><input type="radio" name="q7"> C. π<sub>old</sub> is refreshed after every minibatch, and the advantages are recomputed each time.</label>
+<label><input type="radio" name="q7"> D. The batch is resampled from the new π<sub>θ</sub> before each epoch.</label>
+<details><summary>Check Q5</summary>
+<p><strong>B.</strong> One batch gives several gradient steps, K epochs times the number of minibatches, not one update per batch. A describes plain on-policy updating with no reuse. C is wrong because π<sub>old</sub> and the advantages stay fixed until all epochs on the batch are done. D is wrong because the stored replies are reused, not resampled.</p>
+</details>
+</fieldset>
+
+<fieldset><legend><strong>Q6 — Reward, baseline and advantage.</strong> The checker gives the refund agent's reply a reward of 3, and the critic's baseline for that prompt is V(s) = 1. In PPO, which statement is right?</legend>
+<label><input type="radio" name="q8"> A. The advantage is 3, because the reward is the advantage.</label>
+<label><input type="radio" name="q8"> B. The advantage is 3 − 1 = 2, and it is computed once after sampling and frozen for the updates on this batch.</label>
+<label><input type="radio" name="q8"> C. The baseline is the reward model's score, and the advantage is recomputed after every minibatch step.</label>
+<label><input type="radio" name="q8"> D. The advantage is 3 − 1 = 2, and it changes with θ during the K epochs.</label>
+<details><summary>Check Q6</summary>
+<p><strong>B.</strong> The advantage is reward (or return) minus baseline. The reward comes from the checker or reward model, the baseline in PPO is the critic V(s), and both are computed once per batch and frozen, so the advantage does not change with θ during the updates. A ignores the baseline. C swaps the roles and the timing. D misses that the advantage is frozen.</p>
+</details>
+</fieldset>
+
+<fieldset class="baseline-katex"><legend><strong>Q7 — Why reweight?</strong> Why does PPO multiply the advantage by \(r=\pi_\theta/\pi_{\mathrm{old}}\)?</legend>
+<label><input type="radio" name="d12is7"> A. To make large advantages smaller.</label>
+<label><input type="radio" name="d12is7"> B. Because the batch was sampled by \(\pi_{\mathrm{old}}\), and the weight makes the average of \(rA\) equal the average of \(A\) under \(\pi_\theta\).</label>
+<label><input type="radio" name="d12is7"> C. Because \(r\) is the reward.</label>
+<details><summary>Check Q7</summary><p><strong>B.</strong> It is an importance-sampling correction for data drawn from the old policy. A confuses \(r\) with \(A\); a large \(r\) does not mean a large advantage. C confuses probability with reward.</p></details></fieldset>
+
+<fieldset class="baseline-katex"><legend><strong>Q8 — The first step.</strong> At the start of an update, \(\theta=\theta_{\mathrm{old}}\). How does the gradient of \(\mathbb{E}_{\pi_{\mathrm{old}}}[rA]\) compare with REINFORCE’s \(\mathbb{E}[A\nabla\log\pi_\theta]\)?</legend>
+<label><input type="radio" name="d12is8"> A. They are equal, because \(r=1\) and \(\nabla r=r\nabla\log\pi_\theta\).</label>
+<label><input type="radio" name="d12is8"> B. The ratio form is always smaller by a factor of \(r\).</label>
+<label><input type="radio" name="d12is8"> C. They differ because the ratio form has no gradient through \(\log\pi_\theta\).</label>
+<details><summary>Check Q8</summary><p><strong>A.</strong> \(\nabla r=r\nabla\log\pi_\theta\), and \(r=1\) at the start, so the gradients agree. After later steps on the same batch, \(r\neq 1\) and the ratio form reweights stale samples.</p></details></fieldset>
+
+<fieldset class="baseline-katex"><legend><strong>Q9 — The loop.</strong> During the \(K\) epochs on one batch, which quantities are recomputed at every minibatch step?</legend>
+<label><input type="radio" name="d12is9"> A. The advantages and the stored old log-probabilities.</label>
+<label><input type="radio" name="d12is9"> B. Only \(\log\pi_\theta\) (and the critic’s values for the value loss); advantages and old log-probabilities stay frozen.</label>
+<label><input type="radio" name="d12is9"> C. The replies are sampled again from \(\pi_\theta\).</label>
+<details><summary>Check Q9</summary><p><strong>B.</strong> The batch, its rewards, advantages and \(\log\pi_{\mathrm{old}}\) are computed once per iteration. Only the current policy is re-evaluated, which is what lets \(r\) change. New replies are sampled only in the next iteration, after the snapshot is refreshed.</p></details></fieldset>
 
 </section>
 
@@ -210,7 +451,7 @@ document.addEventListener("DOMContentLoaded", function () {
 </details>
 
 <h3>Optional coding practice</h3>
-<p class="baseline-katex"><strong>Loop exercise:</strong> to write the whole PPO loop yourself (rollouts with stored old log-probabilities, frozen advantages, the clipped ratio gradient, \(K\) epochs of minibatches and the \(\pi_{\mathrm{old}}\) snapshot), use the companion page <a href="day-12-importance-sampling.html#ppo-loop-exercise">Importance sampling, the ratio gradient and the PPO loop</a>. Starter: <a href="day12_ppo_loop_practice.py" download>day12_ppo_loop_practice.py</a> · <a href="day12-ppo-loop-practice.zip" download>Download ZIP</a>.</p>
+<p class="baseline-katex"><strong>Loop exercise:</strong> to write the whole PPO loop yourself (rollouts with stored old log-probabilities, frozen advantages, the clipped ratio gradient, \(K\) epochs of minibatches and the \(\pi_{\mathrm{old}}\) snapshot), see <a href="#ppo-loop-exercise">Exercise: write the PPO loop yourself</a>. Starter: <a href="day12_ppo_loop_practice.py" download>day12_ppo_loop_practice.py</a> · <a href="day12-ppo-loop-practice.zip" download>Download ZIP</a>.</p>
 <p><strong>Scope:</strong> plain Python over lists of ratios, advantages and log-probabilities; no model. Implement the clipped objective, the <strong>clip fraction</strong> (the share of samples whose objective is flat), and an approximate KL divergence between the old and new policy from sampled log-probabilities.</p>
 <pre>def clipped_objective(r, adv, eps=0.2):
     # min(r * adv, clip(r, 1 - eps, 1 + eps) * adv)
